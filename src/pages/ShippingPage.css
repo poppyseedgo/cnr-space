@@ -5,6 +5,7 @@
    [2026-11-19 주소 검색] 주소 줄(.shp-addr) · 검색 창(.shp-modal) 추가
    [2026-11-19 입력 칸 안내] 전화번호 칸 아래 안내(.shp-hint-warn) 추가
    [2026-11-19 관리자 상세 · 헤더 프로필] 상세 창(.shp-modal-detail · .shp-dt-*) · 줄 클릭(.shp-row-click) · 헤더 프로필(.shp-me) 추가
+   [2026-11-30 발송 상태 · 퀵 필터] 발송 상태 라벨(.shp-st) · 퀵 필터(.shp-quick) · 일괄 처리 줄(.shp-bulk) · 상세 창 발송 줄(.shp-dt-sent) · 운송장번호 입력(.shp-dt-track) 추가
    ============================================================ */
 
 .shp-root { min-height: 100vh; background: #F5F7F9; color: #0F172A; font-family: Pretendard, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 14px; }
@@ -153,6 +154,34 @@
 .shp-filter-act { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 6px; }
 .shp-pager { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 12px; font-size: 13px; color: #64748B; }
 .shp-pager select { height: 30px; border: 1px solid #CBD5E1; border-radius: 8px; padding: 0 8px; background: #fff; font-family: inherit; }
+
+/* ── [2026-11-30 발송 상태] 라벨 — 미발송은 상단 '임시 등록' 칩과 같은 앰버, 발송완료는 초록 ── */
+.shp-st { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; line-height: 18px; white-space: nowrap; }
+.shp-st.unsent { background: #FEF3C7; color: #92400E; }
+.shp-st.sent { background: #DCFCE7; color: #166534; }
+
+/* ── [2026-11-30 퀵 필터] 기간 × 상태 ── */
+.shp-quick { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.shp-quick-l { font-size: 12px; font-weight: 600; color: #64748B; margin-right: 2px; }
+.shp-quick-sep { width: 1px; height: 18px; background: #CBD5E1; margin: 0 8px; }
+.shp-quick button { border: 1px solid #E2E8F0; background: #fff; color: #334155; border-radius: 999px; padding: 5px 13px; font-size: 13px; font-weight: 600; cursor: pointer; font-family: inherit; white-space: nowrap; }
+.shp-quick button:hover { background: #F8FAFC; }
+.shp-quick button.on { background: #111; border-color: #111; color: #fff; }
+.shp-quick button:focus-visible { outline: 2px solid #1E6FE8; outline-offset: 2px; }
+
+/* ── [2026-11-30 발송 상태] 건수 + 선택 건 일괄 처리 ── */
+.shp-bulk { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.shp-bulk .shp-count { margin: 0; }
+
+/* ── [2026-11-30 발송 상태] 상세 창: 발송 줄 · 운송장번호 입력 ── */
+.shp-dt-sent { flex: none; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; margin-bottom: 14px; border-radius: 12px; background: #FFFBEB; border: 1px solid #FDE68A; }
+.shp-dt-sent.sent { background: #F0FDF4; border-color: #BBF7D0; }
+.shp-dt-sent-info { font-size: 13px; color: #475569; }
+.shp-dt-track dd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; white-space: normal; }
+.shp-dt-track input { width: 240px; max-width: 100%; box-sizing: border-box; height: 34px; padding: 0 10px; border: 1px solid #CBD5E1; border-radius: 8px; background: #fff; color: #0F172A; font-size: 14px; font-family: inherit; }
+.shp-dt-track input:focus { outline: none; border-color: #111; box-shadow: 0 0 0 3px rgba(17, 17, 17, .08); }
+.shp-dt-track input:disabled { background: #F1F5F9; color: #64748B; }
+.shp-dt-track-hint { font-size: 12px; color: #94A3B8; }
 
 /* ── 참고사항 ── */
 .shp-guide { margin-top: 24px; padding: 16px 18px; background: #F8FAFC; border-radius: 12px; font-size: 13px; line-height: 1.7; color: #334155; }

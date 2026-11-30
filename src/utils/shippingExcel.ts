@@ -2,6 +2,8 @@
  * shippingExcel.ts — 운송내역서(관리자) 엑셀 다운로드
  *
  * ✅ 변경 이력
+ *  - [2026-11-30 발송 상태] 맨 끝에 Y 발송 상태 · Z 발송 일시 2열 추가 (고지 확정). 기존 A~X 24열의 순서·서식은 그대로.
+ *      제목 병합·헤더는 SHIPPING_EXCEL.headers 길이를 따라가므로 자동으로 26열이 된다.
  *  - [2026-11-19 전화번호 표기 설계 반영] E·O 열(수신인·발신인 전화번호)을 displayKoreanPhone 으로 출력 — 화면과 같은 규칙(utils/phone).
  *      저장값이 숫자만이어도 완성 번호면 하이픈 표기로 내려간다. 열 구성·서식은 그대로.
  *  - [2026-11-19] 신규 — '5. 일양택배 운송내역서 다운로드용 서식.xlsx' 와 같은 모양으로 만든다.
@@ -17,10 +19,11 @@
 import type { ShippingRecord } from '../types/shipping'
 import {
   SHIPPING_EXCEL, joinAddress, directionLabel, itemTypeLabel, unitLabel, regionLabel, billableMark,
+  shippingSentLabel, shippingSentStamp,   // ← [2026-11-30 발송 상태]
 } from '../data/shipping'
 import { displayKoreanPhone } from './phone'   // ← [2026-11-19 표기 설계] 전화번호 표기 규칙(SSOT)
 
-/** 한 건 → 엑셀 24칸 (A~X). 전부 문자열 */
+/** 한 건 → 엑셀 26칸 (A~Z). 전부 문자열 */   // ← [2026-11-30 발송 상태] 24 → 26
 export function shippingExcelRow(r: ShippingRecord): string[] {
   return [
     r.user_name,                                        // A 사원명
@@ -47,6 +50,8 @@ export function shippingExcelRow(r: ShippingRecord): string[] {
     r.project_no,                                       // V 프로젝트 번호
     billableMark(r.billable),                           // W 청구여부
     r.note,                                             // X 비고
+    shippingSentLabel(r),                               // Y 발송 상태   ← [2026-11-30 발송 상태]
+    shippingSentStamp(r),                               // Z 발송 일시   ← [2026-11-30 발송 상태] 미발송이면 빈 칸
   ]
 }
 
@@ -57,7 +62,7 @@ export async function buildShippingWorkbook(rows: ShippingRecord[]): Promise<any
   const wb = new ExcelJS.Workbook()
   wb.creator = 'C&R Space'
   const ws = wb.addWorksheet(SHIPPING_EXCEL.sheetName)
-  const cols = SHIPPING_EXCEL.headers.length   // 24
+  const cols = SHIPPING_EXCEL.headers.length   // 26  ← [2026-11-30 발송 상태]
   const thin = { style: 'thin' }
   const border = { top: thin, left: thin, bottom: thin, right: thin }
   const bodyFont = { name: '맑은 고딕', size: 11 }
