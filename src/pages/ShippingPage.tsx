@@ -1,6 +1,14 @@
 // ============================================================
 // ShippingPage — 운송내역서 임시 등록 (단독 페이지, #shipping)
 // [2026-11-19] 신규 — 그룹웨어 이관 기간(2026-11-23~) 대체. 고지 확정 "SPACE 내 단독 페이지로 구현"
+// [2026-11-30 발송 상태 · 퀵 필터] 고지 확정 — 임시 페이지 운영 연장에 따른 기능 추가 (DB 20261025_shipping_sent.sql)
+//   · 발송 상태 라벨(발송완료/미발송): 본인 조회 목록 · 신청(상세) 화면 · 관리자 목록 · 관리자 상세 창. 본인 화면은 읽기 전용.
+//   · 관리자: 줄 선택 → [발송 완료 처리] / [미발송으로 되돌리기] 일괄, 상세 창에서 1건 처리. 발송 시각은 서버가 찍는다(화면은 응답 행 반영).
+//     되돌리기는 확인 창을 거친다. 상세 창에서 발송 완료 건의 운송장번호를 입력·저장한다(미발송 건은 입력 불가).
+//   · 발송 완료 건은 본인 수정·삭제 불가 — canEdit 에 반영(버튼 숨김), 최종 판정은 RPC(SENT_LOCKED).
+//   · 관리자 목록: 한 페이지 50건(50·100), 퀵 필터 — 기간(오늘·어제·일주일·전체 기간) × 상태(전체·미발송·발송). 누르면 바로 조회.
+//     목록 열: 맨 앞 선택 칸·발송 상태, 맨 끝 발송 일시 추가. 기존 24열의 순서·값은 그대로.
+//   · 불변: 등록·수정 입력 칸과 검증, 번호 발급, 라벨 인쇄, 주소 검색, 전화번호 표기, 상세 검색 6칸
 // [2026-11-19 전화번호 입력 칸 안내] 표기 설계 「규칙 밖의 값」 · 확정 1-가(안내만, 등록 허용)
 //   · 발신처·수신처 전화번호 칸 아래에 한 줄 안내 — 자릿수 부족 · 초과 · 없는 앞자리 · 지역번호 없음. 문구는 utils/phone(SSOT).
 //     치는 동안에는 띄우지 않고 칸을 벗어난 뒤에만 보인다. 등록·저장 동작은 그대로(막지 않는다).
@@ -47,9 +55,12 @@ import {
   SHIPPING_REQUIRED_FIELDS, SHIPPING_QUANTITY_RE, SHIPPING_FIELD_LABELS,
   SHIPPING_LABEL_LAYOUT, SHIPPING_ADMIN_COLUMNS, SHIPPING_GUIDE,
   itemTypeLabel, directionLabel, unitLabel, regionLabel, billableMark, joinAddress, shippingErrorMessage,
+  isShippingSent, shippingSentLabel, shippingSentStamp, SHIPPING_SENT_FILTERS, SHIPPING_PERIODS,           // ← [2026-11-30 발송 상태]
+  shippingPeriodRange, shippingPeriodOf, SHIPPING_ADMIN_PAGE_SIZES,                                        // ← [2026-11-30 퀵 필터]
 } from '../data/shipping'
 import {
   fetchMyShipping, fetchAllShipping, createShipping, updateShipping, deleteShipping, fetchShippingIsAdmin,
+  setShippingSent, setShippingTracking,   // ← [2026-11-30 발송 상태]
 } from '../lib/shippingApi'
 import { downloadShippingExcel } from '../utils/shippingExcel'
 import { formatKoreanPhone, displayKoreanPhone, koreanPhoneHint } from '../utils/phone'               // ← [2026-11-19] 전화번호 하이픈 · [표기 설계] 출력용 displayKoreanPhone
@@ -63,8 +74,8 @@ type Errors = Partial<Record<keyof ShippingPayload, string>>
 
 const errText = (e: unknown) => shippingErrorMessage(e instanceof Error ? e.message : String(e))
 
-/** 등록 당일(KST)인 본인 건만 수정·삭제 버튼을 보여준다 — 최종 판정은 RPC */
-const canEdit = (r: ShippingRecord) => r.issued_on === todayStr()
+/** 등록 당일(KST)이고 아직 발송 완료 처리되지 않은 본인 건만 수정·삭제 버튼을 보여준다 — 최종 판정은 RPC */
+const canEdit = (r: ShippingRecord) => r.issued_on === todayStr() && !isShippingSent(r)   // ← [2026-11-30 발송 상태] 발송 완료 건 잠금
 
 function presetOf(key: string) { return SHIPPING_SENDER_PRESETS.find(p => p.key === key) }
 
@@ -173,6 +184,11 @@ export default function ShippingPage() {
     setPrintIds(prev => prev.filter(x => x !== id))
   }
 
+  /** [2026-11-30 발송 상태] 관리자 화면에서 바뀐 행(RPC 응답)을 본인 목록에도 반영 — 목록에 있는 건만 교체 */
+  const applyAdminRows = useCallback((updated: ShippingRecord[]) => {
+    setMine(prev => (prev ? prev.map(x => updated.find(u => u.id === x.id) ?? x) : prev))
+  }, [])
+
   const goSpace = () => { window.location.hash = 'home'; window.location.reload() }
 
   return (
@@ -230,7 +246,7 @@ export default function ShippingPage() {
         {tab === 'print' && (
           <PrintView rows={mine} loadErr={loadErr} onRetry={reload} selected={printIds} onSelect={setPrintIds} />
         )}
-        {tab === 'admin' && isAdmin && <AdminView onError={(m) => notify(m, 'err')} />}
+        {tab === 'admin' && isAdmin && <AdminView onError={(m) => notify(m, 'err')} onNotice={(m) => notify(m)} onRowsChanged={applyAdminRows} />}{/* ← [2026-11-30 발송 상태] onNotice · onRowsChanged */}
       </main>
 
       {toast && <div className={`shp-toast ${toast.kind === 'err' ? 'err' : ''}`} role="status">{toast.msg}</div>}
@@ -247,6 +263,11 @@ function SkeletonRows({ rows = 5 }: { rows?: number }) {
       {Array.from({ length: rows }).map((_, i) => <div key={i} className="sk-block shp-skel-row" />)}
     </div>
   )
+}
+
+/** [2026-11-30 발송 상태] 발송 상태 라벨 — 판정·문구는 data/shipping(SSOT) */
+function SentBadge({ r }: { r: ShippingRecord }) {
+  return <span className={`shp-st ${isShippingSent(r) ? 'sent' : 'unsent'}`}>{shippingSentLabel(r)}</span>
 }
 
 function LoadError({ msg, onRetry }: { msg: string; onRetry: () => void }) {
@@ -303,7 +324,7 @@ function ListView({ rows, loadErr, onRetry, onNew, onOpen, onPrint, onDeleted, o
             <table className="shp-table">
               <thead>
                 <tr>
-                  <th>수발신번호</th><th>항목</th><th>수발형태</th><th>수신처</th><th>수신인</th>
+                  <th>수발신번호</th><th>발송 상태</th><th>항목</th><th>수발형태</th><th>수신처</th><th>수신인</th>{/* ← [2026-11-30 발송 상태] 열 추가 */}
                   <th>신청일자</th><th>수량</th><th>프로젝트 번호</th><th aria-label="작업" />
                 </tr>
               </thead>
@@ -311,6 +332,7 @@ function ListView({ rows, loadErr, onRetry, onNew, onOpen, onPrint, onDeleted, o
                 {rows.map(r => (
                   <tr key={r.id}>
                     <td><button type="button" className="shp-link" onClick={() => onOpen(r)}>{r.shipping_no}</button></td>
+                    <td><SentBadge r={r} /></td>{/* ← [2026-11-30 발송 상태] 읽기 전용 라벨 */}
                     <td>{itemTypeLabel(r.item_type)}</td>
                     <td>{directionLabel(r.direction)}</td>
                     <td>{r.receiver_company}</td>
@@ -331,7 +353,7 @@ function ListView({ rows, loadErr, onRetry, onNew, onOpen, onPrint, onDeleted, o
             </table>
           </div>
         )}
-      <p className="shp-note">수정·삭제는 등록한 당일에만 본인이 직접 할 수 있습니다.</p>
+      <p className="shp-note">수정·삭제는 등록한 당일, 발송 완료 처리 전까지만 본인이 직접 할 수 있습니다.</p>{/* ← [2026-11-30 발송 상태] 문구 */}
 
       {confirm && (
         <ConfirmDialog
@@ -439,7 +461,10 @@ function FormView({ userName, target, onList, onSaved, onError }: {
     <section className="shp-card">
       <div className="shp-bar">
         <h2>{mode === 'new' ? '운송내역서 신청' : mode === 'edit' ? '운송내역서 수정' : '운송내역서 상세'}</h2>
-        {mode === 'view' && <span className="shp-sub">등록한 당일이 지나 수정할 수 없습니다</span>}
+        {/* ← [2026-11-30 발송 상태] 등록된 건이면 라벨(+발송 일시) 표시, 발송 완료 건은 잠금 안내 */}
+        {target && <SentBadge r={target} />}
+        {target && isShippingSent(target) && <span className="shp-sub">{shippingSentStamp(target)}</span>}
+        {mode === 'view' && <span className="shp-sub">{isShippingSent(target!) ? '발송 완료된 건은 수정할 수 없습니다' : '등록한 당일이 지나 수정할 수 없습니다'}</span>}
         <div className="shp-right shp-actions">
           <button type="button" className="shp-btn" onClick={onList} disabled={busy}>목록</button>
           {mode === 'new' && <button type="button" className="shp-btn" onClick={() => submit(true)} disabled={busy}>계속등록</button>}
@@ -783,21 +808,27 @@ function PrintView({ rows, loadErr, onRetry, selected, onSelect }: {
 // ─────────────────────────────────────────────────────────────
 // 4. 운송내역서(관리자) — 전체 건 검색 · 엑셀다운로드
 // ─────────────────────────────────────────────────────────────
-const PAGE_SIZES = [10, 20, 50]
-
-function AdminView({ onError }: { onError: (m: string) => void }) {
+function AdminView({ onError, onNotice, onRowsChanged }: {
+  onError: (m: string) => void
+  onNotice: (m: string) => void                              // ← [2026-11-30 발송 상태] 처리 결과 안내
+  onRowsChanged: (rows: ShippingRecord[]) => void            // ← [2026-11-30 발송 상태] 바뀐 행을 본인 목록에도 반영
+}) {
   const today = todayStr()
-  const [filter, setFilter] = useState<ShippingAdminFilter>({ projectNo: '', userName: '', itemType: '', direction: '', trackingNo: '', from: today, to: today })
-  const [applied, setApplied] = useState<ShippingAdminFilter>(filter)   // 마지막으로 검색한 조건 (엑셀 파일명 · 재조회)
+  const [filter, setFilter] = useState<ShippingAdminFilter>({ projectNo: '', userName: '', itemType: '', direction: '', trackingNo: '', from: today, to: today, sent: '' })   // ← [2026-11-30 퀵 필터] sent
+  const [applied, setApplied] = useState<ShippingAdminFilter>(filter)   // 마지막으로 검색한 조건 (엑셀 파일명 · 재조회 · 퀵 필터 강조)
   const [rows, setRows] = useState<ShippingRecord[] | null>(null)
   const [loadErr, setLoadErr] = useState<string | null>(null)
   const [page, setPage] = useState(1)
-  const [size, setSize] = useState(PAGE_SIZES[0])
+  const [size, setSize] = useState<number>(SHIPPING_ADMIN_PAGE_SIZES[0])   // ← [2026-11-30] 기본 50건 (10·20·50 → 50·100)
   const [exporting, setExporting] = useState(false)
-  const [detail, setDetail] = useState<{ r: ShippingRecord; n: number } | null>(null)   // ← [2026-11-19 관리자 상세] 열려 있는 상세 창 (n = 순번)
+  const [detail, setDetail] = useState<{ id: string; n: number } | null>(null)   // ← [2026-11-30 발송 상태] 행 대신 id — 처리 뒤 바뀐 행을 목록에서 다시 읽는다
+  const [sel, setSel] = useState<string[]>([])                                   // ← [2026-11-30 발송 상태] 선택한 건 (현재 페이지)
+  const [busy, setBusy] = useState(false)                                        // ← [2026-11-30 발송 상태] 발송 처리 · 운송장번호 저장 중
+  const [revert, setRevert] = useState<{ ids: string[]; fromDetail: boolean } | null>(null)   // ← [2026-11-30 발송 상태] 되돌리기 확인 창
+  const detailDirty = useRef(false)                                              // ← [2026-11-30 발송 상태] 상세 창에서 발송 상태를 바꿨는지
 
   const search = useCallback(async (f: ShippingAdminFilter) => {
-    setRows(null); setLoadErr(null); setPage(1); setApplied(f); setDetail(null)
+    setRows(null); setLoadErr(null); setPage(1); setApplied(f); setDetail(null); setSel([]); detailDirty.current = false   // ← [2026-11-30] 선택 초기화
     try {
       setRows(await fetchAllShipping(f))
     } catch (e) {
@@ -809,9 +840,62 @@ function AdminView({ onError }: { onError: (m: string) => void }) {
   useEffect(() => { search(filter) }, [])
 
   const setK = <K extends keyof ShippingAdminFilter>(k: K, v: ShippingAdminFilter[K]) => setFilter(prev => ({ ...prev, [k]: v }))
+  /** [2026-11-30 퀵 필터] 누르면 조건을 바꾸고 바로 조회 — 상세 검색 칸에 적어 둔 값은 그대로 함께 적용된다 */
+  const quick = (patch: Partial<ShippingAdminFilter>) => { const next = { ...filter, ...patch }; setFilter(next); search(next) }
+  const period = shippingPeriodOf(applied.from, applied.to, today)
+
   const total = rows?.length ?? 0
+  const unsent = (rows ?? []).filter(r => !isShippingSent(r)).length   // ← [2026-11-30 발송 상태] 조회된 건 중 미발송
   const pages = Math.max(1, Math.ceil(total / size))
   const view = (rows ?? []).slice((page - 1) * size, page * size)
+  const goPage = (p: number) => { setPage(p); setSel([]) }             // ← [2026-11-30 발송 상태] 페이지를 옮기면 선택 해제(보이지 않는 건이 처리되지 않게)
+  const allOn = view.length > 0 && view.every(r => sel.includes(r.id))
+  const toggle = (id: string) => setSel(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]))
+
+  /** [2026-11-30 발송 상태] RPC 응답 행을 목록에 반영 (낙관적 갱신 없음) */
+  const applyRows = (updated: ShippingRecord[]) => {
+    setRows(prev => (prev ? prev.map(x => updated.find(u => u.id === x.id) ?? x) : prev))
+    onRowsChanged(updated)
+  }
+
+  /** [2026-11-30 발송 상태] 발송 완료 처리 / 미발송으로 되돌리기 */
+  const doSent = async (ids: string[], sent: boolean, fromDetail: boolean) => {
+    if (busy || ids.length === 0) return
+    setBusy(true)
+    try {
+      const updated = await setShippingSent(ids, sent)
+      applyRows(updated)
+      onNotice(sent ? `${updated.length}건 발송 완료 처리됨` : `${updated.length}건 미발송으로 되돌림`)
+      setRevert(null)
+      if (fromDetail) detailDirty.current = true
+      else { setSel([]); if (applied.sent) search(applied) }   // 상태 필터가 걸려 있으면 조건에서 벗어난 건이 빠지도록 다시 조회
+    } catch (e) {
+      onError(errText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /** [2026-11-30 발송 상태] 운송장번호 저장 (상세 창) */
+  const doTracking = async (id: string, value: string) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      const row = await setShippingTracking(id, value)
+      applyRows([row])
+      onNotice(`${row.shipping_no} 운송장번호 저장됨`)
+    } catch (e) {
+      onError(errText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const detailRow = detail ? (rows ?? []).find(r => r.id === detail.id) ?? null : null
+  const closeDetail = () => {
+    setDetail(null)
+    if (detailDirty.current && applied.sent) search(applied)   // 상세 창에서 상태를 바꿨고 상태 필터가 걸려 있으면 다시 조회
+  }
 
   const exportExcel = async () => {
     if (!rows || rows.length === 0 || exporting) return
@@ -840,6 +924,21 @@ function AdminView({ onError }: { onError: (m: string) => void }) {
       <div className="shp-bar">
         <h2>운송내역서(관리자)</h2>
         <span className="shp-sub">전 직원 등록 건</span>
+      </div>
+
+      {/* ← [2026-11-30 퀵 필터] 기간(신청일자) × 발송 상태 — 누르면 바로 조회 */}
+      <div className="shp-quick" role="group" aria-label="빠른 조회">
+        <span className="shp-quick-l">기간</span>
+        {SHIPPING_PERIODS.map(o => (
+          <button type="button" key={o.code} className={period === o.code ? 'on' : ''} aria-pressed={period === o.code}
+            onClick={() => quick(shippingPeriodRange(o.code, today))}>{o.label}</button>
+        ))}
+        <span className="shp-quick-sep" aria-hidden="true" />
+        <span className="shp-quick-l">상태</span>
+        {SHIPPING_SENT_FILTERS.map(o => (
+          <button type="button" key={o.code || 'all'} className={applied.sent === o.code ? 'on' : ''} aria-pressed={applied.sent === o.code}
+            onClick={() => quick({ sent: o.code })}>{o.label}</button>
+        ))}
       </div>
 
       <form className="shp-filter" onSubmit={e => { e.preventDefault(); search(filter) }}>
@@ -879,37 +978,77 @@ function AdminView({ onError }: { onError: (m: string) => void }) {
         : rows.length === 0 ? <div className="shp-empty"><p>조건에 맞는 운송내역서가 없습니다.</p></div>
         : (
           <>
-            <p className="shp-count">조회 {total}건 · 줄을 누르면 상세 내역이 열립니다 · 엑셀은 조회된 전체 건이 내려받아집니다</p>{/* ← [2026-11-19 관리자 상세] 안내 */}
+            {/* ← [2026-11-30 발송 상태] 건수(미발송 포함) + 선택 건 일괄 처리 */}
+            <div className="shp-bulk">
+              <p className="shp-count">조회 {total}건 · 미발송 {unsent}건 · 줄을 누르면 상세 내역이 열립니다 · 엑셀은 조회된 전체 건이 내려받아집니다</p>
+              <div className="shp-actions">
+                <button type="button" className="shp-btn shp-btn-primary" onClick={() => doSent(sel, true, false)} disabled={sel.length === 0 || busy}>
+                  발송 완료 처리{sel.length > 0 ? ` (${sel.length}건)` : ''}
+                </button>
+                <button type="button" className="shp-btn" onClick={() => setRevert({ ids: sel, fromDetail: false })} disabled={sel.length === 0 || busy}>미발송으로 되돌리기</button>
+              </div>
+            </div>
             <div className="shp-scroll">
               <table className="shp-table shp-table-admin">
-                <thead><tr>{SHIPPING_ADMIN_COLUMNS.map(c => <th key={c}>{c}</th>)}</tr></thead>
+                <thead>
+                  <tr>
+                    {/* ← [2026-11-30 발송 상태] 맨 앞 선택 칸 · 발송 상태, 맨 끝 발송 일시 */}
+                    <th className="chk"><input type="checkbox" aria-label="현재 페이지 전체 선택" checked={allOn} onChange={() => setSel(allOn ? [] : view.map(r => r.id))} /></th>
+                    <th>발송 상태</th>
+                    {SHIPPING_ADMIN_COLUMNS.map(c => <th key={c}>{c}</th>)}
+                    <th>발송 일시</th>
+                  </tr>
+                </thead>
                 <tbody>
                   {view.map((r, i) => (
                     // ← [2026-11-19 관리자 상세] 줄 클릭 · Enter/Space → 상세 창
-                    <tr key={r.id} className="shp-row-click" tabIndex={0} aria-label={`${r.shipping_no} 상세 보기`}
-                      onClick={() => setDetail({ r, n: (page - 1) * size + i + 1 })}
-                      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDetail({ r, n: (page - 1) * size + i + 1 }) } }}>
+                    <tr key={r.id} className={`shp-row-click ${sel.includes(r.id) ? 'sel' : ''}`} tabIndex={0} aria-label={`${r.shipping_no} 상세 보기`}
+                      onClick={() => setDetail({ id: r.id, n: (page - 1) * size + i + 1 })}
+                      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDetail({ id: r.id, n: (page - 1) * size + i + 1 }) } }}>
+                      {/* ← [2026-11-30 발송 상태] 선택 칸은 상세 창을 열지 않는다(클릭·키 입력 전파 차단) */}
+                      <td className="chk" onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
+                        <input type="checkbox" aria-label={`${r.shipping_no} 선택`} checked={sel.includes(r.id)} onChange={() => toggle(r.id)} />
+                      </td>
+                      <td><SentBadge r={r} /></td>
                       {cells(r, (page - 1) * size + i + 1).map((v, ci) => (
                         <td key={ci} className={`${LONG.includes(ci) ? 'long' : ''} ${NUM.includes(ci) ? 'num' : ''}`} title={LONG.includes(ci) ? String(v) : undefined}>{v}</td>
                       ))}
+                      <td>{shippingSentStamp(r) || '-'}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
             <div className="shp-pager">
-              <button type="button" className="shp-btn shp-btn-sm" onClick={() => setPage(1)} disabled={page === 1} aria-label="첫 페이지">«</button>
-              <button type="button" className="shp-btn shp-btn-sm" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1} aria-label="이전 페이지">‹</button>
+              <button type="button" className="shp-btn shp-btn-sm" onClick={() => goPage(1)} disabled={page === 1} aria-label="첫 페이지">«</button>
+              <button type="button" className="shp-btn shp-btn-sm" onClick={() => goPage(Math.max(1, page - 1))} disabled={page === 1} aria-label="이전 페이지">‹</button>
               <span>{page} / {pages}</span>
-              <button type="button" className="shp-btn shp-btn-sm" onClick={() => setPage(p => Math.min(pages, p + 1))} disabled={page === pages} aria-label="다음 페이지">›</button>
-              <button type="button" className="shp-btn shp-btn-sm" onClick={() => setPage(pages)} disabled={page === pages} aria-label="마지막 페이지">»</button>
-              <select aria-label="페이지당 건수" value={size} onChange={e => { setSize(Number(e.target.value)); setPage(1) }}>
-                {PAGE_SIZES.map(s => <option key={s} value={s}>{s}</option>)}
+              <button type="button" className="shp-btn shp-btn-sm" onClick={() => goPage(Math.min(pages, page + 1))} disabled={page === pages} aria-label="다음 페이지">›</button>
+              <button type="button" className="shp-btn shp-btn-sm" onClick={() => goPage(pages)} disabled={page === pages} aria-label="마지막 페이지">»</button>
+              <select aria-label="페이지당 건수" value={size} onChange={e => { setSize(Number(e.target.value)); goPage(1) }}>
+                {SHIPPING_ADMIN_PAGE_SIZES.map(s => <option key={s} value={s}>{s}</option>)}
               </select>
             </div>
           </>
         )}
-      {detail && <AdminDetailModal r={detail.r} n={detail.n} onClose={() => setDetail(null)} />}{/* ← [2026-11-19 관리자 상세] */}
+      {/* ← [2026-11-19 관리자 상세] · [2026-11-30 발송 상태] 발송 처리 · 운송장번호 입력 */}
+      {detail && detailRow && (
+        <AdminDetailModal r={detailRow} n={detail.n} busy={busy} escBlocked={!!revert} onClose={closeDetail}
+          onSent={(sent) => (sent ? doSent([detailRow.id], true, true) : setRevert({ ids: [detailRow.id], fromDetail: true }))}
+          onTracking={(v) => doTracking(detailRow.id, v)} />
+      )}
+      {/* ← [2026-11-30 발송 상태] 되돌리기 확인 */}
+      {revert && (
+        <ConfirmDialog
+          title="미발송으로 되돌릴까요?"
+          message={<>선택한 {revert.ids.length}건의 발송 완료 표시와 발송 일시를 지웁니다.<br />되돌린 건은 등록자가 등록 당일에 한해 다시 수정·삭제할 수 있습니다. 운송장번호는 그대로 남습니다.</>}
+          confirmLabel="되돌리기"
+          variant="warn"
+          loading={busy}
+          onConfirm={() => doSent(revert.ids, false, revert.fromDetail)}
+          onClose={() => { if (!busy) setRevert(null) }}
+        />
+      )}
     </section>
   )
 }
@@ -920,15 +1059,29 @@ function AdminView({ onError }: { onError: (m: string) => void }) {
 /** 값이 비면 '-' */
 const dash = (v: string | number | null | undefined) => (v === null || v === undefined || String(v).trim() === '' ? '-' : String(v))
 
-function AdminDetailModal({ r, n, onClose }: { r: ShippingRecord; n: number; onClose: () => void }) {
+function AdminDetailModal({ r, n, busy, escBlocked, onClose, onSent, onTracking }: {
+  r: ShippingRecord; n: number; onClose: () => void
+  busy: boolean; escBlocked: boolean                       // ← [2026-11-30 발송 상태] 처리 중 · 확인 창이 떠 있는 동안 Esc 무시
+  onSent: (sent: boolean) => void; onTracking: (v: string) => void
+}) {
   const closeRef = useRef<HTMLButtonElement>(null)
+  // ← [2026-11-30 발송 상태] 창이 열려 있는 동안 부모가 다시 그려져도(처리 중 표시 등) 초점이 [닫기]로 튀지 않게 — 열 때 한 번만 초점 이동, 최신 값은 ref 로 읽는다
+  const closeFn = useRef(onClose); closeFn.current = onClose
+  const escOff = useRef(escBlocked); escOff.current = escBlocked
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null      // 창을 연 줄 — 닫으면 그 줄로 돌아간다
     closeRef.current?.focus()
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !escOff.current) closeFn.current() }
     window.addEventListener('keydown', onKey)
     return () => { window.removeEventListener('keydown', onKey); prev?.focus?.() }
-  }, [onClose])
+  }, [])
+
+  // ── [2026-11-30 발송 상태] 운송장번호 입력 — 저장된 값이 바뀌면(저장 응답) 칸도 그 값으로 맞춘다 ──
+  const sent = isShippingSent(r)
+  const [track, setTrack] = useState(r.tracking_no)
+  useEffect(() => { setTrack(r.tracking_no) }, [r.tracking_no])
+  const trackDirty = track.trim() !== r.tracking_no
+  const saveTrack = () => { if (!busy && sent && trackDirty) onTracking(track.trim()) }
 
   const stamp = (ts: string) => (ts ? `${tsDate(ts)} ${tsTime(ts)}` : '-')
   const edited = !!r.updated_at && stamp(r.updated_at) !== stamp(r.created_at)
@@ -958,6 +1111,15 @@ function AdminDetailModal({ r, n, onClose }: { r: ShippingRecord; n: number; onC
           <button type="button" ref={closeRef} className="shp-btn shp-btn-sm shp-right" onClick={onClose}>닫기</button>
         </div>
 
+        {/* ← [2026-11-30 발송 상태] 라벨 + 발송 일시·처리자 + 이 건만 처리하는 버튼 */}
+        <div className={`shp-dt-sent ${sent ? 'sent' : ''}`}>
+          <SentBadge r={r} />
+          <span className="shp-dt-sent-info">{sent ? `${shippingSentStamp(r)}${r.sent_by_name ? ` · ${r.sent_by_name} 처리` : ''}` : '아직 발송 완료 처리되지 않았습니다'}</span>
+          <button type="button" className={`shp-btn shp-btn-sm shp-right ${sent ? '' : 'shp-btn-primary'}`} onClick={() => onSent(!sent)} disabled={busy}>
+            {sent ? '미발송으로 되돌리기' : '발송 완료 처리'}
+          </button>
+        </div>
+
         <div className="shp-dt-scroll">
           <dl className="shp-dt-grid">
             <div><dt>순번</dt><dd>{n}</dd></div>
@@ -969,9 +1131,23 @@ function AdminDetailModal({ r, n, onClose }: { r: ShippingRecord; n: number; onC
             <div><dt>{L.unit}</dt><dd>{dash(unitLabel(r.unit))}</dd></div>
             <div><dt>{L.quantity}</dt><dd>{r.quantity}</dd></div>
             <div><dt>{L.region}</dt><dd>{regionLabel(r.region)}</dd></div>
-            <div><dt>{L.tracking_no}</dt><dd>{dash(r.tracking_no)}</dd></div>
             <div><dt>사용금액</dt><dd>{r.amount.toLocaleString('ko-KR')}</dd></div>
             <div><dt>무게(g)</dt><dd>{r.weight_g.toLocaleString('ko-KR')}</dd></div>
+            {/* ← [2026-11-30 발송 상태] 운송장번호 — 발송 완료 건은 여기서 입력·저장, 미발송 건은 값만 보여준다 */}
+            <div className="wide shp-dt-track">
+              <dt>{L.tracking_no}</dt>
+              <dd>
+                {sent ? (
+                  <>
+                    <input aria-label="운송장번호" value={track} onChange={e => setTrack(e.target.value)} readOnly={busy} placeholder="운송장번호 입력"   /* 저장 중에는 읽기 전용 — disabled 로 두면 초점을 잃는다 */
+                      onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); saveTrack() } }} />
+                    <button type="button" className="shp-btn shp-btn-sm" onClick={saveTrack} disabled={busy || !trackDirty}>저장</button>
+                  </>
+                ) : (
+                  <>{dash(r.tracking_no)}<span className="shp-dt-track-hint">발송 완료 처리 후 입력할 수 있습니다</span></>
+                )}
+              </dd>
+            </div>
             <div className="wide"><dt>{L.contents}</dt><dd>{dash(r.contents)}</dd></div>
             <div className="wide"><dt>{L.note}</dt><dd>{dash(r.note)}</dd></div>
           </dl>

@@ -1,5 +1,7 @@
 // ============================================================
 // Shipping API — 운송내역서 임시 등록 페이지(#shipping)
+// [2026-11-30 발송 상태] 관리자 검색에 발송 상태 조건(sent_at) 추가 · setShippingSent / setShippingTracking 추가 (20261025_shipping_sent.sql)
+//   · 발송 처리·운송장번호 입력도 RPC 만 — 발송 시각은 서버가 찍는다. 응답 행을 그대로 화면에 반영
 // [2026-11-19] 신규 (api.ts 와 분리: 임시 페이지라 종료 시 파일 단위 제거 — hrInterviewApi 와 같은 방식)
 //   · 읽기: shipping_records SELECT — RLS 가 "본인의 삭제 안 된 행 또는 shipping 역할" 만 돌려준다
 //   · 쓰기: shipping_create / shipping_update / shipping_delete RPC 만 (테이블 직접 쓰기 권한 없음)
@@ -40,6 +42,8 @@ export async function fetchAllShipping(f: ShippingAdminFilter): Promise<Shipping
     if (f.trackingNo.trim()) q = q.ilike('tracking_no', `%${f.trackingNo.trim()}%`)
     if (f.from)              q = q.gte('requested_on', f.from)
     if (f.to)                q = q.lte('requested_on', f.to)
+    if (f.sent === 'unsent') q = q.is('sent_at', null)                // ← [2026-11-30 발송 상태] isShippingSent 와 같은 식
+    if (f.sent === 'sent')   q = q.not('sent_at', 'is', null)         // ← [2026-11-30 발송 상태]
     const { data, error } = await q
       .order('created_at', { ascending: false }).order('id', { ascending: true })
       .range(from, from + PAGE - 1)
@@ -65,6 +69,20 @@ export async function updateShipping(id: string, p: ShippingPayload): Promise<Sh
 export async function deleteShipping(id: string): Promise<void> {
   const { error } = await supabase.rpc('shipping_delete', { p_id: id })
   if (error) throw new Error(error.message)
+}
+
+/** [2026-11-30 발송 상태] 관리자 — 발송 완료 처리(true) / 미발송으로 되돌리기(false). 처리 뒤의 행들을 돌려준다 */
+export async function setShippingSent(ids: string[], sent: boolean): Promise<ShippingRecord[]> {
+  const { data, error } = await supabase.rpc('shipping_admin_set_sent', { p_ids: ids, p_sent: sent })
+  if (error) throw new Error(error.message)
+  return (data ?? []) as ShippingRecord[]
+}
+
+/** [2026-11-30 발송 상태] 관리자 — 운송장번호 입력 (발송 완료 건만) */
+export async function setShippingTracking(id: string, trackingNo: string): Promise<ShippingRecord> {
+  const { data, error } = await supabase.rpc('shipping_admin_set_tracking', { p_id: id, p_tracking_no: trackingNo })
+  if (error) throw new Error(error.message)
+  return data as ShippingRecord
 }
 
 /** 운송내역서(관리자) 메뉴 노출 여부 — 실패하면 false(메뉴 숨김). 데이터 권한은 RLS 가 따로 지킨다 */
