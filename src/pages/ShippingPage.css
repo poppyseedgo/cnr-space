@@ -6,6 +6,7 @@
    [2026-11-19 입력 칸 안내] 전화번호 칸 아래 안내(.shp-hint-warn) 추가
    [2026-11-19 관리자 상세 · 헤더 프로필] 상세 창(.shp-modal-detail · .shp-dt-*) · 줄 클릭(.shp-row-click) · 헤더 프로필(.shp-me) 추가
    [2026-11-30 발송 상태 · 퀵 필터] 발송 상태 라벨(.shp-st) · 퀵 필터(.shp-quick) · 일괄 처리 줄(.shp-bulk) · 상세 창 발송 줄(.shp-dt-sent) · 운송장번호 입력(.shp-dt-track) 추가
+   [2026-12-02 신규 등록 종료] 그룹웨어 정상화 안내 배너(.shp-closed) 추가 — 색은 상단 칩(.shp-chip)과 같은 앰버
    [2026-12-02 필수 4칸] 주소 줄(.shp-addr) 세로 정렬을 아래 맞춤 → 위 맞춤 — 주소 칸 아래 오류 문구가 떠도 옆 칸(우편번호 · 상세주소)이 밀리지 않게
    ============================================================ */
 
@@ -25,6 +26,12 @@
 
 /* ── 메뉴 탭 ── */
 .shp-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
+
+/* ── [2026-12-02 신규 등록 종료] 안내 배너 — 모든 메뉴 위 ── */
+.shp-closed { background: #FEF3C7; border: 1px solid #FDE68A; color: #92400E; border-radius: 12px; padding: 14px 18px; margin-bottom: 14px; }
+.shp-closed b { display: block; font-size: 15px; font-weight: 700; margin-bottom: 4px; }
+.shp-closed p { margin: 2px 0 0; font-size: 13px; line-height: 1.6; }
+.shp-closed-admin { font-weight: 600; }
 .shp-tabs button { border: 1px solid #E2E8F0; background: #fff; color: #334155; border-radius: 999px; padding: 8px 16px; font-size: 14px; font-weight: 600; cursor: pointer; }
 .shp-tabs button:hover { background: #F8FAFC; }
 .shp-tabs button.on { background: #111; border-color: #111; color: #fff; }

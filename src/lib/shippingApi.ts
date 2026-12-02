@@ -1,5 +1,6 @@
 // ============================================================
 // Shipping API — 운송내역서 임시 등록 페이지(#shipping)
+// [2026-12-02 신규 등록 종료] fetchShippingRegistrationState 추가 — shipping_registration_state RPC (20261027_shipping_registration_close.sql)
 // [2026-11-30 발송 상태] 관리자 검색에 발송 상태 조건(sent_at) 추가 · setShippingSent / setShippingTracking 추가 (20261025_shipping_sent.sql)
 //   · 발송 처리·운송장번호 입력도 RPC 만 — 발송 시각은 서버가 찍는다. 응답 행을 그대로 화면에 반영
 // [2026-11-19] 신규 (api.ts 와 분리: 임시 페이지라 종료 시 파일 단위 제거 — hrInterviewApi 와 같은 방식)
@@ -9,7 +10,7 @@
 //   · 관리자 판정: has_admin_role('shipping') RPC — RLS 와 같은 함수(판정 SSOT). super 는 자동 통과
 // ============================================================
 import { supabase } from './supabase'
-import type { ShippingRecord, ShippingPayload, ShippingAdminFilter } from '../types/shipping'
+import type { ShippingRecord, ShippingPayload, ShippingAdminFilter, ShippingRegistrationState } from '../types/shipping'   // ← [2026-12-02 신규 등록 종료] ShippingRegistrationState
 
 const TABLE = 'shipping_records'
 const PAGE = 1000   // PostgREST 1000행 제한 — 페이지네이션 루프
@@ -90,4 +91,13 @@ export async function fetchShippingIsAdmin(): Promise<boolean> {
   const { data, error } = await supabase.rpc('has_admin_role', { role_name: 'shipping' })
   if (error) return false
   return data === true
+}
+
+/** [2026-12-02 신규 등록 종료] 신규 등록 종료 여부 · 내가 등록할 수 있는지 — DB 판정을 그대로 돌려준다. 실패하면 던진다(호출부가 기본값 적용) */
+export async function fetchShippingRegistrationState(): Promise<ShippingRegistrationState> {
+  const { data, error } = await supabase.rpc('shipping_registration_state')
+  if (error) throw new Error(error.message)
+  const v = (data ?? {}) as Partial<ShippingRegistrationState>
+  if (typeof v.closed !== 'boolean' || typeof v.can_register !== 'boolean') throw new Error('INVALID_REGISTRATION_STATE')
+  return { closed: v.closed, can_register: v.can_register }
 }

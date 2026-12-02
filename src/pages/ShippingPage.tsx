@@ -1,6 +1,13 @@
 // ============================================================
 // ShippingPage — 운송내역서 임시 등록 (단독 페이지, #shipping)
 // [2026-11-19] 신규 — 그룹웨어 이관 기간(2026-11-23~) 대체. 고지 확정 "SPACE 내 단독 페이지로 구현"
+// [2026-12-02 신규 등록 종료] 고지 확정 — 그룹웨어 정상화에 따라 일반 직원의 신규 등록만 종료 (DB 20261027_shipping_registration_close.sql)
+//   · 페이지 접근 · 본인 건 조회 · 인쇄 · 당일 수정/삭제는 그대로. 막는 것은 '새로 등록' 하나뿐이다.
+//   · 종료 여부(closed) · 내가 등록할 수 있는지(can_register)는 DB shipping_registration_state() 가 판정한다(SSOT). 화면은 응답을 그대로 쓴다.
+//     - closed 이면 모든 메뉴 위에 안내 배너(그룹웨어에서 등록 안내), 상단 칩 '임시 등록' → '신규 등록 종료'
+//     - can_register 가 아니면 [등록하기] 버튼(조회 화면 2곳)을 숨긴다. 운송내역서 관리자는 계속 등록할 수 있다(배너에 한 줄 표시).
+//     - 상태를 받기 전에는 [등록하기] 를 그리지 않는다(깜빡임 방지). 조회가 실패하면 이전과 같이 동작하고, 등록 시 서버가 막으면 오류 문구를 띄운다.
+//   · 불변: 신청 · 수정 · 인쇄 · 관리자 화면의 입력 칸 · 검증 · 버튼, 번호 발급, 필수 검증, 발송 상태
 // [2026-12-02 필수 4칸] 고지 확정 — 발신처·수신처의 회사·주소를 필수 입력으로 (DB 20261026_shipping_required.sql)
 //   · 배경: 수신처 회사를 비운 채 등록된 건이 운영에서 5건 나왔다(관리자 목록·엑셀의 '수신처' 열 공란). 값 유실이 아니라 필수 검증이 없었던 것.
 //   · 신청 화면: 발신처 회사 · 발신처 주소 · 수신처 회사 · 수신처 주소 라벨에 필수 표시(*), 비우고 등록하면 칸 아래 오류 문구 + 상단 안내.
@@ -53,13 +60,14 @@ import { useAuth } from '../hooks/useAuth'
 import { ConfirmDialog } from '../components/common/ConfirmDialog'
 import { UserAvatar } from '../components/common/UserAvatar'   // ← [2026-11-19 헤더 프로필] SPACE 헤더와 같은 공용 아바타
 import { todayStr, tsDate, tsTime } from '../utils/time'      // ← [2026-11-19 관리자 상세] tsDate · tsTime (등록 시각 KST 표기)
-import type { ShippingRecord, ShippingPayload, ShippingAdminFilter } from '../types/shipping'
+import type { ShippingRecord, ShippingPayload, ShippingAdminFilter, ShippingRegistrationState } from '../types/shipping'   // ← [2026-12-02 신규 등록 종료] ShippingRegistrationState
 import {
   SHIPPING_ITEM_TYPES, SHIPPING_DIRECTIONS, SHIPPING_UNITS, SHIPPING_REGIONS,
   SHIPPING_DEFAULT_DIRECTION, SHIPPING_DEFAULT_UNIT,
   SHIPPING_SENDER_PRESETS, SHIPPING_SENDER_CUSTOM, SHIPPING_DEFAULT_SENDER,
   SHIPPING_REQUIRED_FIELDS, SHIPPING_QUANTITY_RE, SHIPPING_FIELD_LABELS,
   SHIPPING_RECEIVER_COMPANY_PLACEHOLDER, SHIPPING_RECEIVER_COMPANY_HINT,   // ← [2026-12-02 필수 4칸] 수신처 회사 입력 예시 · 안내문
+  SHIPPING_CHIP, SHIPPING_CLOSED_NOTICE, SHIPPING_REGISTRATION_FALLBACK,   // ← [2026-12-02 신규 등록 종료] 칩 · 안내 문구 · 상태 조회 실패 시 기본값
   SHIPPING_LABEL_LAYOUT, SHIPPING_ADMIN_COLUMNS, SHIPPING_GUIDE,
   itemTypeLabel, directionLabel, unitLabel, regionLabel, billableMark, joinAddress, shippingErrorMessage,
   isShippingSent, shippingSentLabel, shippingSentStamp, SHIPPING_SENT_FILTERS, SHIPPING_PERIODS,           // ← [2026-11-30 발송 상태]
@@ -68,6 +76,7 @@ import {
 import {
   fetchMyShipping, fetchAllShipping, createShipping, updateShipping, deleteShipping, fetchShippingIsAdmin,
   setShippingSent, setShippingTracking,   // ← [2026-11-30 발송 상태]
+  fetchShippingRegistrationState,         // ← [2026-12-02 신규 등록 종료]
 } from '../lib/shippingApi'
 import { downloadShippingExcel } from '../utils/shippingExcel'
 import { formatKoreanPhone, displayKoreanPhone, koreanPhoneHint } from '../utils/phone'               // ← [2026-11-19] 전화번호 하이픈 · [표기 설계] 출력용 displayKoreanPhone
@@ -140,6 +149,9 @@ export default function ShippingPage() {
 
   const [tab, setTab] = useState<Tab>('list')
   const [isAdmin, setIsAdmin] = useState(false)
+  const [reg, setReg] = useState<ShippingRegistrationState | null>(null)   // ← [2026-12-02 신규 등록 종료] null = 아직 모름(등록 버튼을 그리지 않는다)
+  const closed = reg?.closed === true                                     // ← [2026-12-02 신규 등록 종료] 안내 배너 · 칩
+  const canRegister = reg?.can_register === true                          // ← [2026-12-02 신규 등록 종료] [등록하기] 노출 — 최종 판정은 RPC
   const [mine, setMine] = useState<ShippingRecord[] | null>(null)   // null = 로딩 중
   const [loadErr, setLoadErr] = useState<string | null>(null)
   const [target, setTarget] = useState<ShippingRecord | null>(null)  // 신청 화면 대상 (null = 신규)
@@ -169,13 +181,15 @@ export default function ShippingPage() {
     reload()
     // 관리자 판정은 실패해도 페이지 동작에 영향 없음(관리자 메뉴만 미노출)
     fetchShippingIsAdmin().then(v => { if (alive) setIsAdmin(v) }).catch(() => {})
+    // ← [2026-12-02 신규 등록 종료] 종료 여부 · 등록 가능 여부. 실패하면 이전과 같이 동작(서버가 최종 판정)
+    fetchShippingRegistrationState().then(v => { if (alive) setReg(v) }).catch(() => { if (alive) setReg(SHIPPING_REGISTRATION_FALLBACK) })
     return () => { alive = false }
   }, [uid, reload])
 
   // 관리자 메뉴가 닫힌 상태에서 admin 탭에 머물지 않게 한다
   useEffect(() => { if (tab === 'admin' && !isAdmin) setTab('list') }, [tab, isAdmin])
 
-  const openNew = () => { setTarget(null); setTab('form') }
+  const openNew = () => { if (!canRegister) return; setTarget(null); setTab('form') }   // ← [2026-12-02 신규 등록 종료] 등록할 수 없는 계정은 신청 화면을 열지 않는다
   const openRecord = (r: ShippingRecord) => { setTarget(r); setTab('form') }
   const openPrint = (r: ShippingRecord) => { setPrintIds([r.id]); setTab('print') }
 
@@ -204,7 +218,7 @@ export default function ShippingPage() {
         <div className="shp-top-in">
           <div className="shp-brand">
             <b>운송내역서</b>
-            <span className="shp-chip">임시 등록</span>
+            <span className="shp-chip">{closed ? SHIPPING_CHIP.closed : SHIPPING_CHIP.open}</span>{/* ← [2026-12-02 신규 등록 종료] 종료 시 칩 문구 */}
           </div>
           <div className="shp-top-right">
             {/* ← [2026-11-19 헤더 프로필] 프로필 이미지 + 이름. 아바타 값은 SPACE 헤더(ProfileDropdown desktop)와 동일 */}
@@ -220,6 +234,7 @@ export default function ShippingPage() {
       </header>
 
       <main className="shp-main">
+        {closed && <RegistrationClosedNotice canRegister={canRegister} />}{/* ← [2026-12-02 신규 등록 종료] 모든 메뉴 위 안내 배너 */}
         <nav className="shp-tabs" aria-label="운송내역서 메뉴">
           <button type="button" className={tab === 'list' || tab === 'form' ? 'on' : ''} onClick={() => setTab('list')}>운송내역서 조회</button>
           <button type="button" className={tab === 'print' ? 'on' : ''} onClick={() => setTab('print')}>운송내역서 인쇄</button>
@@ -232,6 +247,7 @@ export default function ShippingPage() {
           <ListView
             rows={mine} loadErr={loadErr} onRetry={reload}
             onNew={openNew} onOpen={openRecord} onPrint={openPrint}
+            canRegister={canRegister}   /* ← [2026-12-02 신규 등록 종료] [등록하기] 노출 여부 */
             onDeleted={(r) => { applyDeleted(r.id); notify(`${r.shipping_no} 삭제됨 — 이 번호는 다시 쓰지 않습니다`) }}
             onError={(m) => notify(m, 'err')}
           />
@@ -277,6 +293,18 @@ function SentBadge({ r }: { r: ShippingRecord }) {
   return <span className={`shp-st ${isShippingSent(r) ? 'sent' : 'unsent'}`}>{shippingSentLabel(r)}</span>
 }
 
+/** [2026-12-02 신규 등록 종료] 그룹웨어 정상화 안내 — 문구는 data/shipping(SSOT) */
+function RegistrationClosedNotice({ canRegister }: { canRegister: boolean }) {
+  const N = SHIPPING_CLOSED_NOTICE
+  return (
+    <div className="shp-closed" role="status">
+      <b>{N.title}</b>
+      {N.lines.map((l, i) => <p key={i}>{l}</p>)}
+      {canRegister && <p className="shp-closed-admin">{N.adminLine}</p>}
+    </div>
+  )
+}
+
 function LoadError({ msg, onRetry }: { msg: string; onRetry: () => void }) {
   return (
     <div className="shp-empty">
@@ -289,8 +317,9 @@ function LoadError({ msg, onRetry }: { msg: string; onRetry: () => void }) {
 // ─────────────────────────────────────────────────────────────
 // 1. 운송내역서 조회
 // ─────────────────────────────────────────────────────────────
-function ListView({ rows, loadErr, onRetry, onNew, onOpen, onPrint, onDeleted, onError }: {
+function ListView({ rows, loadErr, onRetry, onNew, onOpen, onPrint, onDeleted, onError, canRegister }: {   // ← [2026-12-02 신규 등록 종료] canRegister
   rows: ShippingRecord[] | null; loadErr: string | null; onRetry: () => void
+  canRegister: boolean                                               // ← [2026-12-02 신규 등록 종료] false 면 [등록하기] 를 그리지 않는다
   onNew: () => void; onOpen: (r: ShippingRecord) => void; onPrint: (r: ShippingRecord) => void
   onDeleted: (r: ShippingRecord) => void; onError: (m: string) => void
 }) {
@@ -316,7 +345,7 @@ function ListView({ rows, loadErr, onRetry, onNew, onOpen, onPrint, onDeleted, o
       <div className="shp-bar">
         <h2>운송내역서 조회</h2>
         <span className="shp-sub">본인이 등록한 건만 보입니다</span>
-        <button type="button" className="shp-btn shp-btn-primary shp-right" onClick={onNew}>등록하기</button>
+        {canRegister && <button type="button" className="shp-btn shp-btn-primary shp-right" onClick={onNew}>등록하기</button>}{/* ← [2026-12-02 신규 등록 종료] */}
       </div>
 
       {loadErr ? <LoadError msg={loadErr} onRetry={onRetry} />
@@ -324,7 +353,7 @@ function ListView({ rows, loadErr, onRetry, onNew, onOpen, onPrint, onDeleted, o
         : rows.length === 0 ? (
           <div className="shp-empty">
             <p>등록한 운송내역서가 없습니다.</p>
-            <button type="button" className="shp-btn" onClick={onNew}>등록하기</button>
+            {canRegister && <button type="button" className="shp-btn" onClick={onNew}>등록하기</button>}{/* ← [2026-12-02 신규 등록 종료] */}
           </div>
         ) : (
           <div className="shp-scroll">

@@ -2,6 +2,7 @@
 // shipping.ts — 운송내역서 임시 등록 페이지(#shipping) 타입
 // [2026-11-19] 신규 — DB public.shipping_records (20261023_shipping_temp.sql) 와 1:1 (snake_case)
 // [2026-11-19 주소 검색] sender_zip / receiver_zip 추가 (20261024_shipping_zip.sql) — 저장 전용, 라벨·엑셀에는 내보내지 않는다
+// [2026-12-02 신규 등록 종료] ShippingRegistrationState 추가 — DB shipping_registration_state() 응답(20261027_shipping_registration_close.sql)
 // [2026-11-30 발송 상태] sent_at / sent_by / sent_by_name 추가 (20261025_shipping_sent.sql) — 관리자 RPC 만 쓴다. 관리자 검색 조건에 sent 추가
 // ============================================================
 import type { ShippingItemType, ShippingDirection, ShippingUnit, ShippingRegion, ShippingSentFilter } from '../data/shipping'   // ← [2026-11-30 발송 상태] ShippingSentFilter
@@ -86,4 +87,10 @@ export interface ShippingAdminFilter {
   from:       string    // 조회기간 시작 (신청일자 기준, YYYY-MM-DD). '' = 제한 없음
   to:         string
   sent:       ShippingSentFilter   // ← [2026-11-30 발송 상태] '' 전체 · unsent 미발송 · sent 발송
+}
+
+/** [2026-12-02 신규 등록 종료] DB shipping_registration_state() 응답 — 판정은 DB 한 곳(SSOT), 화면은 이 값을 그대로 쓴다 */
+export interface ShippingRegistrationState {
+  closed:       boolean   // 신규 등록 종료 여부 (안내 배너 표시)
+  can_register: boolean   // 지금 로그인한 사람이 새로 등록할 수 있는지 (종료 중에는 운송내역서 관리자만)
 }
