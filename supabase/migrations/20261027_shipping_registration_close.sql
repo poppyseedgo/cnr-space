@@ -3,6 +3,11 @@
 -- 운송내역서 — 신규 등록 종료 (그룹웨어 정상화). 일반 직원의 새 등록만 막는다.
 --
 -- ✅ 변경 이력
+--  - [2026-12-02 운영 적용] 17:09 KST Supabase(jjzcqpbwkkujttwxksvy) 적용 완료 — MCP apply_migration '20261027_shipping_registration_close'(이력 20261202080940, BEGIN~COMMIT 사이 본문 + NOTIFY pgrst 'reload schema'). 검증 블록 통과.
+--      순서: 화면(PR #19, d817fc0) 운영 배포 확인 → 이 파일 적용. 적용 전에는 화면이 상태 조회 실패로 이전과 같이 동작했다.
+--      적용 전: 15:30 드라이런 14항목 통과 후 전체 롤백. 적용 직전 재확인 — shipping_create 본문 md5 f7ba64a4 · 상태 함수 없음 · 14:48 이후 신규 등록 없음.
+--      적용 후: shipping_create 본문 md5 f2e136c2, 배포된 함수로 5항목 재확인 후 전체 롤백, 잔여 없음(76건 · 삭제 0 · 미발송 28 · 오늘 순번 그대로).
+--               API 노출 확인 — 비로그인 호출이 401 permission denied(함수 있음 · 로그인 필요), 없는 함수 이름은 404.
 --  - [2026-12-02] 신규 (고지 확정 2026-12-02 "일단 신규 등록만 막고 · 그룹웨어 정상화 문구를 띄우고 · 일반 사용자도 접근은 가능하되 등록만 막힌 상태")
 --      · [A] shipping_registration_state() — 신규 등록 가능 여부 판정(SSOT). 화면과 shipping_create 가 같은 함수를 본다.
 --              closed       신규 등록 종료 여부. 이 함수 안의 값(true) 한 곳이 스위치다. 다시 열려면 true → false 로 바꾼다(또는 롤백 파일).
