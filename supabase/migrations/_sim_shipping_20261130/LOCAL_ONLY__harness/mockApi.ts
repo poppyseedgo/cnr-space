@@ -47,6 +47,7 @@ export async function deleteShipping(id: string) {
   r.deleted_at = new Date().toISOString()
 }
 export async function fetchShippingIsAdmin() { return admin }
+export async function fetchShippingRegistrationState() { return { closed: false, can_register: true } }   // [2026-12-02 신규 등록 종료] 이 하네스는 '종료 전' 상태로 돌린다(기존 검사 회귀용)
 export async function setShippingSent(ids: string[], sent: boolean) {
   await wait(); if (!admin) throw new Error('NOT_SHIPPING_ADMIN'); if (!ids.length) throw new Error('INVALID:payload')
   for (const r of db) {

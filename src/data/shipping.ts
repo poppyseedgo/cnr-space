@@ -2,6 +2,9 @@
  * shipping.ts — 운송내역서 임시 등록 페이지(#shipping) 판정·라벨 SSOT
  *
  * ✅ 변경 이력
+ *  - [2026-12-02 신규 등록 종료] 고지 확정 — 그룹웨어 정상화에 따라 일반 직원의 신규 등록만 종료 (DB 20261027_shipping_registration_close.sql)
+ *      · 종료 여부 · 등록 가능 여부 판정은 DB shipping_registration_state() 한 곳. 이 파일은 안내 문구 · 상단 칩 문구 · 상태 조회 실패 시 기본값만 정의한다.
+ *      · 오류 문구 1개(REGISTRATION_CLOSED) 추가
  *  - [2026-12-02 필수 4칸] 고지 확정 — 발신처·수신처의 회사·주소를 필수 입력으로 (DB 20261026_shipping_required.sql)
  *      · 배경: 수신처 회사를 비운 채 등록된 건이 운영에서 5건 나왔다. 4칸이 필수 목록 · 라벨 표시 · DB 검증에서 모두 빠져 있었다.
  *      · SHIPPING_REQUIRED_FIELDS 에 sender_company · sender_addr1 · receiver_company · receiver_addr1 추가(화면 입력 순서로 정렬)
@@ -20,6 +23,7 @@
  */
 
 import { tsDate, tsTime, addDays } from '../utils/time'   // ← [2026-11-30 발송 상태] 발송 일시 KST 표기 · 퀵 필터 날짜 계산
+import type { ShippingRegistrationState } from '../types/shipping'   // ← [2026-12-02 신규 등록 종료] 상태 조회 실패 시 기본값의 형
 
 export interface ShippingOption<T extends string = string> { code: T; label: string }
 
@@ -137,6 +141,25 @@ export const SHIPPING_REQUIRED_FIELDS = [
 export const SHIPPING_RECEIVER_COMPANY_PLACEHOLDER = '병원·기관·회사명'                                              // ← [2026-12-02 필수 4칸]
 export const SHIPPING_RECEIVER_COMPANY_HINT = "주소 검색으로는 채워지지 않습니다. 직접 입력해 주세요. 개인에게 보낼 때는 '개인'이라고 적습니다."   // ← [2026-12-02 필수 4칸]
 
+// ── [2026-12-02 신규 등록 종료] ─────────────────────────────────────────
+/** 상단 칩 문구 — 운영 중 / 신규 등록 종료 */
+export const SHIPPING_CHIP = { open: '임시 등록', closed: '신규 등록 종료' } as const
+/** 신규 등록 종료 안내(모든 메뉴 위 배너). adminLine 은 등록이 계속 가능한 계정(운송내역서 관리자)에게만 보인다 */
+export const SHIPPING_CLOSED_NOTICE = {
+  title: '그룹웨어가 정상화되어 이 페이지의 신규 등록을 종료했습니다',
+  lines: [
+    '운송내역서 신규 등록은 그룹웨어 [확장기능 > 운송내역서]에서 해 주세요.',
+    '이 페이지에서는 이미 등록한 건의 조회·인쇄를 계속 할 수 있습니다.',
+  ],
+  adminLine: '운송내역서 관리자 계정은 이 페이지에서 계속 등록할 수 있습니다.',
+} as const
+/**
+ * 상태 조회(shipping_registration_state)가 실패했을 때 화면이 쓰는 값 — 이전과 같이 동작(배너 없음 · 등록 버튼 표시).
+ * 등록을 막는 것은 서버다: 종료 중이면 shipping_create 가 REGISTRATION_CLOSED 로 거절하고 화면은 아래 오류 문구를 띄운다.
+ * (DB 를 롤백해 함수가 없어진 경우에도 화면을 다시 배포하지 않고 예전처럼 쓰게 된다)
+ */
+export const SHIPPING_REGISTRATION_FALLBACK: ShippingRegistrationState = { closed: false, can_register: true }
+
 /** 수량 형식 — DB 와 같은 식(숫자만 · 1 이상) */
 export const SHIPPING_QUANTITY_RE = /^[1-9][0-9]{0,5}$/
 
@@ -158,6 +181,7 @@ export function shippingErrorMessage(raw: string): string {
   if (code.startsWith('SENT_LOCKED'))        return '발송 완료된 건은 수정·삭제할 수 없습니다. 변경이 필요하면 MS팀에 요청해 주세요.'   // ← [2026-11-30 발송 상태]
   if (code.startsWith('NOT_SHIPPING_ADMIN')) return '운송내역서 관리자만 할 수 있는 작업입니다.'                                        // ← [2026-11-30 발송 상태]
   if (code.startsWith('NOT_SENT_YET'))       return '운송장번호는 발송 완료 처리한 뒤에 입력할 수 있습니다.'                              // ← [2026-11-30 발송 상태]
+  if (code.startsWith('REGISTRATION_CLOSED')) return '신규 등록이 종료되었습니다. 그룹웨어 [확장기능 > 운송내역서]에서 등록해 주세요.'   // ← [2026-12-02 신규 등록 종료] 서버 문구 뒤의 한글(이전 화면용)은 쓰지 않는다
   if (code.startsWith('ITEM_TYPE_LOCKED'))   return '항목은 수발신번호와 묶여 있어 바꿀 수 없습니다. 삭제 후 다시 등록해 주세요.'
   return code || '처리 중 오류가 발생했습니다.'
 }
