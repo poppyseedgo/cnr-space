@@ -2,6 +2,10 @@
  * shipping.ts — 운송내역서 임시 등록 페이지(#shipping) 판정·라벨 SSOT
  *
  * ✅ 변경 이력
+ *  - [2026-12-02 필수 4칸] 고지 확정 — 발신처·수신처의 회사·주소를 필수 입력으로 (DB 20261026_shipping_required.sql)
+ *      · 배경: 수신처 회사를 비운 채 등록된 건이 운영에서 5건 나왔다. 4칸이 필수 목록 · 라벨 표시 · DB 검증에서 모두 빠져 있었다.
+ *      · SHIPPING_REQUIRED_FIELDS 에 sender_company · sender_addr1 · receiver_company · receiver_addr1 추가(화면 입력 순서로 정렬)
+ *      · 수신처 회사 칸 안내문 · 입력 예시(SHIPPING_RECEIVER_COMPANY_HINT · _PLACEHOLDER) 추가
  *  - [2026-11-30 발송 상태] 고지 확정 — 임시 페이지 운영 연장에 따른 기능 추가 (DB 20261025_shipping_sent.sql)
  *      · 발송 여부 판정(isShippingSent) · 라벨(발송완료/미발송) · 발송 일시 표기 · 관리자 퀵 필터(기간 · 상태) 정의
  *      · 오류 문구 3개(SENT_LOCKED · NOT_SHIPPING_ADMIN · NOT_SENT_YET) · 엑셀 2열 추가(발송 상태 · 발송 일시 — 맨 끝 Y·Z, 기존 24열 순서 불변)
@@ -122,11 +126,16 @@ export const SHIPPING_FIELD_LABELS: Record<string, string> = {
   sender_zip: '발신처 우편번호', receiver_zip: '수신처 우편번호',   // ← [2026-11-19 주소 검색]
 }
 
-/** 필수 칸 — DB shipping_fill 과 같은 목록(서버가 최종 판정, 화면은 안내용) */
+/** 필수 칸 — DB shipping_fill 과 같은 목록(서버가 최종 판정, 화면은 안내용). 순서 = 화면 입력 순서(첫 오류 안내가 이 순서를 따른다) */
 export const SHIPPING_REQUIRED_FIELDS = [
   'project_no', 'billable', 'item_type', 'direction', 'quantity', 'region',
-  'sender_name', 'sender_phone', 'receiver_name', 'receiver_phone',
+  'sender_company', 'sender_name', 'sender_phone', 'sender_addr1',           // ← [2026-12-02 필수 4칸] 발신처 회사 · 주소 추가
+  'receiver_company', 'receiver_name', 'receiver_phone', 'receiver_addr1',   // ← [2026-12-02 필수 4칸] 수신처 회사 · 주소 추가
 ] as const
+
+/** [2026-12-02 필수 4칸] 수신처 회사 칸 — 입력 예시 · 칸 아래 안내문. 주소 검색이 채우는 건물명과 받는 곳 이름은 다를 수 있어 직접 입력을 받는다 */
+export const SHIPPING_RECEIVER_COMPANY_PLACEHOLDER = '병원·기관·회사명'                                              // ← [2026-12-02 필수 4칸]
+export const SHIPPING_RECEIVER_COMPANY_HINT = "주소 검색으로는 채워지지 않습니다. 직접 입력해 주세요. 개인에게 보낼 때는 '개인'이라고 적습니다."   // ← [2026-12-02 필수 4칸]
 
 /** 수량 형식 — DB 와 같은 식(숫자만 · 1 이상) */
 export const SHIPPING_QUANTITY_RE = /^[1-9][0-9]{0,5}$/

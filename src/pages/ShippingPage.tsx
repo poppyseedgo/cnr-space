@@ -1,6 +1,12 @@
 // ============================================================
 // ShippingPage — 운송내역서 임시 등록 (단독 페이지, #shipping)
 // [2026-11-19] 신규 — 그룹웨어 이관 기간(2026-11-23~) 대체. 고지 확정 "SPACE 내 단독 페이지로 구현"
+// [2026-12-02 필수 4칸] 고지 확정 — 발신처·수신처의 회사·주소를 필수 입력으로 (DB 20261026_shipping_required.sql)
+//   · 배경: 수신처 회사를 비운 채 등록된 건이 운영에서 5건 나왔다(관리자 목록·엑셀의 '수신처' 열 공란). 값 유실이 아니라 필수 검증이 없었던 것.
+//   · 신청 화면: 발신처 회사 · 발신처 주소 · 수신처 회사 · 수신처 주소 라벨에 필수 표시(*), 비우고 등록하면 칸 아래 오류 문구 + 상단 안내.
+//     수신처 회사 칸에 입력 예시와 안내문(주소 검색으로는 채워지지 않는다). 검증 목록은 data/shipping SHIPPING_REQUIRED_FIELDS(SSOT) — validate() 는 그대로.
+//   · 주소 줄(AddressRow)에 오류 문구 자리 추가. 주소 검색으로 고르거나 발신처 회사를 바꾸면 해당 칸의 오류 표시를 지운다.
+//   · 불변: 번호 발급, 당일 수정 · 발송 완료 잠금, 주소 검색, 전화번호 표기, 라벨 인쇄, 조회 · 관리자 화면, 엑셀
 // [2026-11-30 발송 상태 · 퀵 필터] 고지 확정 — 임시 페이지 운영 연장에 따른 기능 추가 (DB 20261025_shipping_sent.sql)
 //   · 발송 상태 라벨(발송완료/미발송): 본인 조회 목록 · 신청(상세) 화면 · 관리자 목록 · 관리자 상세 창. 본인 화면은 읽기 전용.
 //   · 관리자: 줄 선택 → [발송 완료 처리] / [미발송으로 되돌리기] 일괄, 상세 창에서 1건 처리. 발송 시각은 서버가 찍는다(화면은 응답 행 반영).
@@ -53,6 +59,7 @@ import {
   SHIPPING_DEFAULT_DIRECTION, SHIPPING_DEFAULT_UNIT,
   SHIPPING_SENDER_PRESETS, SHIPPING_SENDER_CUSTOM, SHIPPING_DEFAULT_SENDER,
   SHIPPING_REQUIRED_FIELDS, SHIPPING_QUANTITY_RE, SHIPPING_FIELD_LABELS,
+  SHIPPING_RECEIVER_COMPANY_PLACEHOLDER, SHIPPING_RECEIVER_COMPANY_HINT,   // ← [2026-12-02 필수 4칸] 수신처 회사 입력 예시 · 안내문
   SHIPPING_LABEL_LAYOUT, SHIPPING_ADMIN_COLUMNS, SHIPPING_GUIDE,
   itemTypeLabel, directionLabel, unitLabel, regionLabel, billableMark, joinAddress, shippingErrorMessage,
   isShippingSent, shippingSentLabel, shippingSentStamp, SHIPPING_SENT_FILTERS, SHIPPING_PERIODS,           // ← [2026-11-30 발송 상태]
@@ -390,11 +397,17 @@ function FormView({ userName, target, onList, onSaved, onError }: {
     setErrors(prev => (prev[k as keyof ShippingPayload] ? { ...prev, [k]: undefined } : prev))
   }
 
+  /** [2026-12-02 필수 4칸] set() 을 거치지 않고 값이 바뀌는 칸(발신처 회사 선택 · 주소 검색 · 기본주소)의 오류 표시를 지운다 */
+  const clearErr = (...keys: (keyof ShippingPayload)[]) => {
+    setErrors(prev => (keys.some(k => prev[k]) ? { ...prev, ...Object.fromEntries(keys.map(k => [k, undefined])) } : prev))
+  }
+
   const pickSender = (key: string) => {
     const p = presetOf(key)
     setF(prev => p
       ? { ...prev, senderKey: key, sender_company: p.company, sender_addr1: p.addr1, sender_addr2: p.addr2, sender_zip: p.zip }   // ← [2026-11-19 주소 검색] 회사를 바꾸면 우편번호도 그 회사 값으로
       : { ...prev, senderKey: SHIPPING_SENDER_CUSTOM, sender_company: '', sender_addr1: '', sender_addr2: '', sender_zip: '' })
+    clearErr('sender_company', 'sender_addr1')   // ← [2026-12-02 필수 4칸] 회사를 바꾸면 회사·주소 값이 새로 정해지므로 이전 오류 표시를 지운다
   }
 
   // ── [2026-11-19 주소 검색] ──
@@ -404,12 +417,14 @@ function FormView({ userName, target, onList, onSaved, onError }: {
   /** 검색 결과 선택 → 우편번호·기본주소 채움, 상세주소는 비우고 그 칸으로 이동 */
   const onAddrPicked = (side: AddrSide, d: KakaoPostcodeData) => {
     setF(prev => ({ ...prev, [`${side}_zip`]: d.zonecode ?? '', [`${side}_addr1`]: kakaoBaseAddress(d), [`${side}_addr2`]: '' }))
+    clearErr(`${side}_addr1`)   // ← [2026-12-02 필수 4칸] 주소가 채워졌으므로 오류 표시를 지운다
     setAddrSide(null)
     window.setTimeout(() => detailRef[side].current?.focus(), 0)
   }
   /** 기본주소 직접 수정 — 허용(해외·신축 주소). 다 지우면 우편번호도 비운다 */
   const onAddr1 = (side: AddrSide, v: string) => {
     setF(prev => ({ ...prev, [`${side}_addr1`]: v, ...(v.trim() === '' ? { [`${side}_zip`]: '' } : {}) }))
+    clearErr(`${side}_addr1`)   // ← [2026-12-02 필수 4칸] 고치기 시작하면 오류 표시를 지운다(다른 칸의 set() 과 같은 동작)
   }
 
   // ── [2026-11-19 전화번호] 번호만 쳐도 하이픈 — 커서가 끝에 있을 때만 즉시 적용(중간 수정 시 커서가 튀지 않게), 칸을 벗어나면 확정 ──
@@ -550,7 +565,7 @@ function FormView({ userName, target, onList, onSaved, onError }: {
         <h3 className="shp-h">발신처</h3>
         <div className="shp-grid">
           <div className="shp-f shp-span3">
-            <label>회사</label>
+            <label className="req">회사</label>{/* ← [2026-12-02 필수 4칸] 필수 표시 */}
             <div className="shp-radios" role="radiogroup" aria-label="발신처 회사">
               {SHIPPING_SENDER_PRESETS.map(p => (
                 <label key={p.key}><input type="radio" name="shp-sender" checked={f.senderKey === p.key} onChange={() => pickSender(p.key)} /> {p.company}</label>
@@ -559,6 +574,7 @@ function FormView({ userName, target, onList, onSaved, onError }: {
               <input className="shp-inline" aria-label="발신처 회사명" value={f.sender_company} disabled={f.senderKey !== SHIPPING_SENDER_CUSTOM}
                 onChange={e => set('sender_company', e.target.value)} placeholder="회사명" />
             </div>
+            <E k="sender_company" />{/* ← [2026-12-02 필수 4칸] '직접 입력'을 고르고 회사명을 비운 경우 */}
           </div>
           <div className="shp-f">
             <label className="req" htmlFor="shp-sname">담당자</label>
@@ -575,11 +591,18 @@ function FormView({ userName, target, onList, onSaved, onError }: {
         </div>
         {/* ← [2026-11-19 주소 검색] 우편번호 + [주소 검색] + 주소 + 상세주소 */}
         <AddressRow side="sender" zip={f.sender_zip} addr1={f.sender_addr1} addr2={f.sender_addr2} detailRef={detailRef.sender} disabled={ro || busy}
+          error={errors.sender_addr1}   /* ← [2026-12-02 필수 4칸] 발신처 주소 오류 문구 */
           onSearch={() => setAddrSide('sender')} onAddr1={v => onAddr1('sender', v)} onAddr2={v => set('sender_addr2', v)} />
 
         <h3 className="shp-h">수신처</h3>
         <div className="shp-grid">
-          <div className="shp-f"><label htmlFor="shp-rco">회사</label><input id="shp-rco" value={f.receiver_company} onChange={e => set('receiver_company', e.target.value)} /></div>
+          {/* ← [2026-12-02 필수 4칸] 수신처 회사: 필수 표시 · 입력 예시 · 오류 문구 · 안내문 */}
+          <div className="shp-f">
+            <label className="req" htmlFor="shp-rco">회사</label>
+            <input id="shp-rco" value={f.receiver_company} onChange={e => set('receiver_company', e.target.value)} placeholder={SHIPPING_RECEIVER_COMPANY_PLACEHOLDER} />
+            <E k="receiver_company" />
+            <p className="shp-hint">{SHIPPING_RECEIVER_COMPANY_HINT}</p>
+          </div>
           <div className="shp-f">
             <label className="req" htmlFor="shp-rname">담당자</label>
             <input id="shp-rname" value={f.receiver_name} onChange={e => set('receiver_name', e.target.value)} placeholder="직책 없이 성함만" />
@@ -594,6 +617,7 @@ function FormView({ userName, target, onList, onSaved, onError }: {
         </div>
         {/* ← [2026-11-19 주소 검색] */}
         <AddressRow side="receiver" zip={f.receiver_zip} addr1={f.receiver_addr1} addr2={f.receiver_addr2} detailRef={detailRef.receiver} disabled={ro || busy}
+          error={errors.receiver_addr1}   /* ← [2026-12-02 필수 4칸] 수신처 주소 오류 문구 */
           onSearch={() => setAddrSide('receiver')} onAddr1={v => onAddr1('receiver', v)} onAddr2={v => set('receiver_addr2', v)} />
         <p className="shp-hint">[주소 검색]으로 고르면 우편번호와 주소가 채워집니다. 해외 주소처럼 검색되지 않으면 주소 칸에 직접 입력할 수 있습니다.</p>
       </fieldset>
@@ -624,10 +648,11 @@ function FormView({ userName, target, onList, onSaved, onError }: {
 // ─────────────────────────────────────────────────────────────
 // [2026-11-19 주소 검색] 주소 줄 · 주소 검색 창
 // ─────────────────────────────────────────────────────────────
-/** 우편번호(읽기 전용) + [주소 검색] + 주소(직접 수정 가능) + 상세주소 */
-function AddressRow({ side, zip, addr1, addr2, detailRef, disabled, onSearch, onAddr1, onAddr2 }: {
+/** 우편번호(읽기 전용) + [주소 검색] + 주소(직접 수정 가능 · 필수) + 상세주소 */
+function AddressRow({ side, zip, addr1, addr2, detailRef, disabled, error, onSearch, onAddr1, onAddr2 }: {   // ← [2026-12-02 필수 4칸] error
   side: 'sender' | 'receiver'; zip: string; addr1: string; addr2: string
   detailRef: React.RefObject<HTMLInputElement>; disabled: boolean
+  error?: string                                                     // ← [2026-12-02 필수 4칸] 주소(기본주소) 칸 오류 문구
   onSearch: () => void; onAddr1: (v: string) => void; onAddr2: (v: string) => void
 }) {
   const id = side === 'sender' ? 'shp-s' : 'shp-r'
@@ -641,8 +666,9 @@ function AddressRow({ side, zip, addr1, addr2, detailRef, disabled, onSearch, on
         </div>
       </div>
       <div className="shp-f shp-addr-main">
-        <label htmlFor={`${id}addr1`}>주소</label>
+        <label className="req" htmlFor={`${id}addr1`}>주소</label>{/* ← [2026-12-02 필수 4칸] 필수 표시 */}
         <input id={`${id}addr1`} value={addr1} onChange={e => onAddr1(e.target.value)} placeholder="[주소 검색]으로 선택하거나 직접 입력" />
+        {error ? <p className="shp-err">{error}</p> : null}{/* ← [2026-12-02 필수 4칸] */}
       </div>
       <div className="shp-f shp-addr-detail">
         <label htmlFor={`${id}addr2`}>상세주소</label>

@@ -1,0 +1,71 @@
+운송내역서 필수 4칸 — 발신처·수신처 회사·주소 (20261026_shipping_required.sql) — 검증 결과  2026-12-02
+
+[0] 배경 실측 (운영, 2026-12-02 14시, 삭제 제외 73건)
+    수신처 회사 공란 5건(전부 12/2 09:50~10:00 · 같은 등록자 1명 · 발송 · 미발송) · 발신처 회사 공란 4건(수령 · 외부 건) · 수신처/발신처 주소 공란 0건
+    운영 shipping_fill 필수 텍스트 목록 = project_no · sender_name · sender_phone · receiver_name · receiver_phone (회사 · 주소 없음)
+    주소 검색으로 건물명이 들어온 수신처 41건(회사 입력된 건) 중 건물명과 입력된 수신처가 겹치는 건 9건 → 건물명 자동 채움은 채택하지 않음
+
+[1] DB 적용 전 — 운영(jjzcqpbwkkujttwxksvy)에서 LOCAL_ONLY__required_dryrun.sql 실행(DO 블록 1문장) → 마지막에 예외로 전체 롤백
+    (등록자 = 운송내역서를 등록한 적 있는 관리자 아닌 직원 1명, 관리자 = super 1명)
+SIM_RESULT(전체 롤백) PASS=17 FAIL=0
+M0 마이그레이션 2회 실행(멱등) : PASS
+T1 로그인 없이 등록 → NOT_AUTHENTICATED : PASS
+T2 sender_company 를 비우고 등록 → REQUIRED:sender_company : PASS
+T3 sender_addr1 를 비우고 등록 → REQUIRED:sender_addr1 : PASS
+T4 receiver_company 를 비우고 등록 → REQUIRED:receiver_company : PASS
+T5 receiver_addr1 를 비우고 등록 → REQUIRED:receiver_addr1 : PASS
+T6 수신처 회사에 공백만 → REQUIRED:receiver_company : PASS
+T7 수신처 회사 칸이 없는 payload → REQUIRED:receiver_company : PASS
+T8 빈 payload → REQUIRED:project_no(기존 첫 오류 그대로) : PASS
+T9 발신처·수신처 회사 둘 다 비움 → REQUIRED:sender_company(화면 순서) : PASS
+T10 막힌 등록 8회 뒤 건수·순번 변화 없음 : PASS
+T11 모두 채운 등록 → 성공·다음 순번·공백 제거 저장 : PASS
+T12 수정에서 수신처 주소 비움 → REQUIRED:receiver_addr1·저장값 그대로 : PASS
+T13 채워서 수정 → 저장·번호 그대로 : PASS
+T14 회사가 빈 기존 건을 비운 채 수정 → REQUIRED:receiver_company : PASS
+T15 회사가 빈 건 관리자 발송 처리·운송장번호 입력 → 그대로 동작 : PASS
+T16 발송 완료 건을 등록자가 수정 → SENT_LOCKED(잠금이 먼저) : PASS
+    실행 후 잔여 확인: 전체 74건 그대로 · 시뮬 값(SIM-REQ · 시뮬수신처 · 운송장 1234) 0건 · 오늘 순번 parcel 26 / post 2 / quick 7 그대로 · shipping_fill 본문 md5 e0c697aa 그대로
+    (같은 시각 발송 완료 건수가 24 → 48 로 늘었으나 이는 GA 의 실제 발송 처리 — 시뮬이 만든 건은 롤백으로 사라졌다)
+
+[2] DB 적용 — MCP apply_migration '20261026_shipping_required' (이력 20261202053521). 파일 안 검증 블록 통과.
+    적용 후 필수 텍스트 목록 = project_no · sender_company · sender_name · sender_phone · sender_addr1 · receiver_company · receiver_name · receiver_phone · receiver_addr1
+    shipping_fill 본문 md5 97a088f2. 배포된 함수로 재확인(전체 롤백):
+P sender_company 비움 → REQUIRED:sender_company : PASS
+P sender_addr1 비움 → REQUIRED:sender_addr1 : PASS
+P receiver_company 비움 → REQUIRED:receiver_company : PASS
+P receiver_addr1 비움 → REQUIRED:receiver_addr1 : PASS
+P 막힌 등록 뒤 건수 그대로 : PASS
+P 모두 채운 등록 → (오류 없음) : PASS
+
+[3] 화면 — LOCAL_ONLY__harness(가짜 API · 가짜 로그인 · 카카오 우편번호 대역) + LOCAL_ONLY__shipping_required_ui_test.cjs
+PASS R1 필수 표시(*) 14칸 — 기존 10칸 + 발신처 회사·주소 + 수신처 회사·주소 프로젝트명,청구여부,항목,수발형태,수량,지역,회사,담당자,전화번호,주소,회사,담당자,전화번호,주소
+PASS R2 필수 표시가 없는 칸은 그대로(상세주소·우편번호·내용물·단위·운송장번호·비고 등) 사원,신청일자,사용금액,단위,내용물,수발신번호,운송장번호,무게(g),비고,우편번호,상세주소,우편번호,상세주소
+PASS R3 수신처 회사: 입력 예시 + 안내문 병원·기관·회사명 / 주소 검색으로는 채워지지 않습니다. 직접 입력해 주세요. 개인에게 보낼 때는 '개인'이라고 적습니다.
+PASS R4 주소 줄 세 칸 높이 맞음(오류 없을 때) [[875,875,875],[1115,1115,1115]]
+PASS R5 수신처 회사·주소를 비우고 등록 → 막힘, 상단 안내는 화면 순서상 첫 칸(수신처 회사), 칸 아래 오류 2곳 수신처 회사: 필수 항목입니다 | 2
+PASS R6 주소 칸 아래 오류 문구가 떠도 우편번호·주소·상세주소 세 칸 높이가 서로 같음(줄 이동 = 위 회사 칸 오류 문구 높이) [1137,1137,1137] 이동=22 회사 오류 문구=22
+PASS R6b (대조) 예전 정렬값으로 되돌리면 어긋남 — 이 검사가 정렬 변경을 실제로 잡는지 확인 [1159,1137,1159]
+PASS R7 주소 검색으로 고름 → 우편번호·주소 채움, 주소 오류 사라짐, 회사 칸은 자동으로 채워지지 않음(오류 유지), 초점은 상세주소 ["03080","서울특별시 종로구 대학로 101 (서울대학교병원)","","shp-raddr2"] err=1
+PASS R8 주소만 검색하고 회사는 비운 채 등록(12/2 운영 사례) → 막힘 수신처 회사: 필수 항목입니다
+PASS R9 회사 칸에 공백만 → 막힘 
+PASS R10 회사 칸을 채우면 오류 문구 사라짐 
+PASS R11 모두 채우고 등록 → 등록됨, 목록 맨 위에 수신처 표시 택배-20261202-062 등록됨 | 서울대학교병원
+PASS R12 발신처 '직접 입력'을 고르고 회사·주소 비움 → 막힘(발신처 회사가 먼저), 오류 2곳 발신처 회사: 필수 항목입니다 | 2
+PASS R13 본사로 다시 고르면 회사·주소·우편번호가 채워지고 오류 사라짐 씨엔알리서치(본사)|서울특별시 강남구 역삼로 412|06199
+PASS R14 직접 입력: 회사만 채움 → 발신처 주소에서 막힘 
+PASS R15 주소를 직접 입력하면 오류 문구 사라짐 
+PASS R16 계속등록 → 등록됨, 발신처(직접 입력 값)는 남고 나머지는 비움, 오류 없음(기존 동작) 택배-20261202-062 등록됨 | 예시의원|부산광역시 예시구 테스트로 2|||
+PASS R17 회사가 비어 있는 기존 건을 그대로 저장 → 막힘(수정할 때 채우게 됨) 수신처 회사: 필수 항목입니다
+PASS R18 채우고 저장 → 수정됨 택배-20261202-061 수정됨
+PASS R19 열람 화면(당일 지난 건): 입력 잠김, 저장 버튼 없음, 오류 없음 
+PASS R20 서버가 막았을 때의 안내 문구(이전 화면이 캐시에 남은 경우) 발신처 회사은(는) 필수 항목입니다.|발신처 주소은(는) 필수 항목입니다.|수신처 회사은(는) 필수 항목입니다.|수신처 주소은(는) 필수 항목입니다.
+PASS R21 좁은 화면(390px): 오류가 떠 있어도 가로 넘침 없음 overflow=0
+PASS X1 콘솔·페이지 오류 없음 
+
+결과: 23 / 23 PASS
+    ※ R6 은 처음에 "오류가 떠도 주소 줄 위치가 그대로" 로 기대값을 잡아 FAIL 이 났다. 원인은 코드가 아니라 기대값 — 위 칸(수신처 회사) 오류 문구 높이(22px)만큼
+      줄 전체가 내려가는 것은 정상이다. 확인하려던 것은 "세 칸이 서로 같은 높이" 이므로 그 조건 + 이동량 = 회사 오류 문구 높이로 바로잡고, 예전 정렬값 대조(R6b)를 추가했다.
+
+[4] 회귀 — 변경된 화면 코드로 _sim_shipping_20261130 하네스 + LOCAL_ONLY__shipping_sent_ui_test.cjs 재실행: 29 / 29 PASS (발송 상태 · 퀵 필터 · 상세 창 · 엑셀 26열)
+[5] npm run check (삭제 파일 확인 → tsc --noEmit → vite build) 통과
