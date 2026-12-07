@@ -3,6 +3,12 @@ import type { Booking, ConflictResult, RoomStatus } from '../types'
 /**
  * time.ts
  * ✅ 변경 이력
+ *  - [2026-12-07 반복예약 종료일 SSOT] recurEndDateStr 헬퍼 신규
+ *    · 증상: 12월에 내년 날짜(예: 2027-01-25)로 반복 예약을 걸면 "0건 예약 예정" + 예약 확정 비활성
+ *    · 원인: 반복 종료일이 "오늘이 속한 해의 12/31" 고정(App.tsx addBooking / BookingModal recurPreview 2곳 복붙)
+ *            → 시작일(2027)이 종료일(2026-12-31)보다 뒤라 생성 대상 날짜가 0개
+ *    · 정책(고지 확정 2026-12-07): 1~11월 = 올해 12/31 / 12월부터 = 내년 12/31 (예: 2026년 12월 → 2027-12-31)
+ *    · 해결: 종료일 계산을 이 파일 한 곳(recurEndDateStr)으로 통일 — 미리보기·실제 생성이 같은 함수 사용
  *  - [2026-05-28 시작 전 체크인 완료 상태 SSOT 추가] isCheckedInWaiting 헬퍼 신규
  *    · 배경: 2026-05-12 체크인 윈도우를 [start, start+10)에서 [start-5, start+10)으로
  *            앞당겼으나, 그 결과로 새로 생긴 "체크인 완료 + 시작 전 대기"(checkedIn=true && isFuture=true)
@@ -157,6 +163,11 @@ export function dateToObj(s) { const [y,m,d]=s.split("-").map(Number); return ne
 export function objToStr(d) { return `${d.getFullYear()}-${fmt2(d.getMonth()+1)}-${fmt2(d.getDate())}`; }
 export function getWeekStart(s) { const d=dateToObj(s); d.setDate(d.getDate()-d.getDay()); return objToStr(d); }
 export function addDays(s,n) { const d=dateToObj(s); d.setDate(d.getDate()+n); return objToStr(d); }
+// ← [2026-12-07] 반복 예약 종료일 SSOT — 1~11월: 올해 12/31, 12월: 내년 12/31 (고지 확정). today 는 KST 'YYYY-MM-DD'
+export function recurEndDateStr(today: string = todayStr()): string {
+  const [y, m] = today.split("-").map(Number);   // ← 오늘(KST)의 연·월
+  return `${m === 12 ? y + 1 : y}-12-31`;         // ← 12월이면 내년 말, 아니면 올해 말
+}
 export function nowStr() { const d=nowKST(); return `${fmt2(d.getUTCHours())}:${fmt2(d.getUTCMinutes())}`; }
 
 // ─── 중복 예약 검증 (중앙화) ──────────────────────────────────────────────

@@ -33,6 +33,13 @@
  *      · pickPurpose: 재클릭 해제, etc 이탈 시 상세 초기화
  *      · canSubmit에 purposeValid 게이트 추가 (목적 필수 + 기타면 상세 필수 — 확정 스펙)
  *      · 데스크톱: Field "목적" (회의 필드 위) / 모바일: Step1 "회의 목적 *" (회의 제목 위)
+ *  - [2026-12-07] 반복예약 종료일 연말 경계 수정 — 12월부터는 내년 12/31 (고지 확정)
+ *      · 증상: 12월에 내년 날짜(예: 2027-01-25)로 매일/매주 선택 시 "2027-01-25 ~ 2026-12-31 · 0건 예약 예정",
+ *              canSubmit 의 recurPreview.available > 0 게이트에 걸려 예약 확정 버튼 비활성
+ *      · 원인: recurPreview 종료일이 "오늘이 속한 해의 12/31" 고정 → 시작일(내년) > 종료일(올해 말) → 날짜 0개
+ *      · 변경: maxD2.setMonth(11, 31) → recurEndDateStr() (utils/time.ts SSOT, App.tsx addBooking 과 동일 함수)
+ *      · 문구: 데스크톱 "매일" sub — 1~11월 "올해 말까지"(기존 그대로) / 12월 "내년 말까지"
+ *      · 불변: 시작일 선택기 maxDate(어드민=올해 12/31)·충돌 미리보기·canSubmit·제출부 일체 그대로
  *  - [2026-05-28] 반복예약 종료일 정책 + 어드민 시작일 선택 범위 확대
  *      · 반복 종료일: today+1개월 → 올해 12/31 (recurPreview maxD2) — addBooking과 동기화 필수
  *      · 시작일 선택기(maxDate): 어드민=올해 12/31(절대 권한), 비어드민=today+1개월(기존 유지)
@@ -580,7 +587,7 @@ import { todayStr, nowMinutes, tsDate, tsTime, tsMin, fmtTime, fmtTS, fmtRange,
   fmtTSRange, timeToMin, dateToObj, objToStr, addDays, getWeekStart, nowStr,
   fmt2, makeTZ, getRoomStatus, hasTimeConflict, isRoomAvailable, getAvailableRooms,
   fmtDateFull, // ← [Phase C] 날짜 풀 표기 ("2026년 5월 1일")
-  DAY_NAMES, MONTH_NAMES, HOURS, CHECKIN_WINDOW_MIN } from '../../utils/time'
+  DAY_NAMES, MONTH_NAMES, HOURS, CHECKIN_WINDOW_MIN, recurEndDateStr } from '../../utils/time' // ← [2026-12-07] recurEndDateStr 추가
 import { getFloor } from '../../data/floors'
 // [2026-04-17 Step 3] searchGraphUsers import 제거 — 참석자 검색을 DB 호출에서 메모리 필터링(usersProp 기반)으로 전환
 // import { searchGraphUsers } from '../../lib/api'
@@ -1271,9 +1278,8 @@ export function BookingModal({prefill, date:initDate, editBooking=null, onClose,
   // 반복 예약 미리보기: 전체 날짜 목록 + 회의실 선택 시 충돌 날짜까지 계산
   const recurPreview = useMemo(() => {
     if (editBooking || recur === "NEVER") return { total: 1, available: 1, conflictDates: [], allDates: [] };
-    // ← [2026-05-28] 반복 종료일 정책: today+1개월 → 올해 12/31 (어드민 전용, App.tsx addBooking과 동일)
-    const maxD2 = new Date(); maxD2.setMonth(11, 31); // ← 11=12월, 31일 → 올해 마지막날(연도 불변)
-    const maxStr = objToStr(maxD2);
+    // ← [2026-12-07] 반복 종료일: 올해 12/31 고정 → SSOT recurEndDateStr() (1~11월 올해 말 / 12월 내년 말, App.tsx addBooking과 같은 함수)
+    const maxStr = recurEndDateStr(); // ← [2026-12-07] 12월에 내년 날짜로 반복 예약 시 0건 되던 문제 수정
     const startDow = dateToObj(bookingDate).getDay();
     const allDates = [];
     let cur = dateToObj(bookingDate);
@@ -3029,7 +3035,7 @@ export function BookingModal({prefill, date:initDate, editBooking=null, onClose,
                 {[
                   {val:"NEVER",      label:"반복 안함", sub:"단일"},
                   // ← [2026-05-28] '시작일~1달' → '올해 말까지' (정책 일치)
-                  {val:"EVERY_DAY",  label:"매일",      sub:"올해 말까지"},
+                  {val:"EVERY_DAY",  label:"매일",      sub: recurEndDateStr().slice(0,4) === today.slice(0,4) ? "올해 말까지" : "내년 말까지"}, // ← [2026-12-07] 12월에는 종료일이 내년 12/31 → 문구도 정책과 일치
                   {val:"EVERY_WEEK", label:"매주",      sub:`매주 ${DAY_NAMES[dateToObj(bookingDate).getDay()]}요일`},
                 ].map(o=>{
                   // ← [2026-05-28] 어드민 전용 섹션 — 모든 옵션 활성화 (기존: o.val!=="NEVER")
