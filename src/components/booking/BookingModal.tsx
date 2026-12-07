@@ -33,6 +33,11 @@
  *      · pickPurpose: 재클릭 해제, etc 이탈 시 상세 초기화
  *      · canSubmit에 purposeValid 게이트 추가 (목적 필수 + 기타면 상세 필수 — 확정 스펙)
  *      · 데스크톱: Field "목적" (회의 필드 위) / 모바일: Step1 "회의 목적 *" (회의 제목 위)
+ *  - [2026-12-07] 달력 아래 안내 문구 — 고정 문구 → 실제 한도 날짜 표기 (고지 확정 A안)
+ *      · 문제: "오늘부터 1개월 이내만 선택 가능"이 고정 글자라 어드민(연말 한도)에게도 그대로 노출 — 규칙과 문구 불일치
+ *      · 변경: `{fmtDateFull(maxDate)}까지 선택 가능` (예: 어드민 "2027년 12월 31일까지 선택 가능" / 비어드민 "2027년 1월 7일까지 선택 가능")
+ *              문구를 한도 값에서 생성하므로 규칙이 바뀌어도 어긋나지 않음. 데스크톱·모바일 달력 2곳 동일
+ *      · 불변: maxDate 계산·글자 크기·색·위치 등 스타일 일체 그대로
  *  - [2026-12-07] 반복예약 종료일 연말 경계 수정 — 12월부터는 내년 12/31 (고지 확정)
  *      · 증상: 12월에 내년 날짜(예: 2027-01-25)로 매일/매주 선택 시 "2027-01-25 ~ 2026-12-31 · 0건 예약 예정",
  *              canSubmit 의 recurPreview.available > 0 게이트에 걸려 예약 확정 버튼 비활성
@@ -2127,7 +2132,8 @@ export function BookingModal({prefill, date:initDate, editBooking=null, onClose,
                       })}
                     </div>
                     <div style={{marginTop:10,paddingTop:8,borderTop:"1px solid #F1F5F9",fontSize:10,color:"#94A3B8",textAlign:"center"}}>
-                      오늘부터 1개월 이내만 선택 가능
+                      {/* ← [2026-12-07] 고정 문구 → 한도 값(maxDate)에서 생성 (어드민·비어드민 모두 실제 한도 날짜 표기) */}
+                      {fmtDateFull(maxDate)}까지 선택 가능
                     </div>
                   </div>
                 )}
@@ -2531,7 +2537,8 @@ export function BookingModal({prefill, date:initDate, editBooking=null, onClose,
                       })}
                     </div>
                     <div style={{marginTop:10,paddingTop:8,borderTop:"1px solid #F1F5F9",fontSize:10,color:"#94A3B8",textAlign:"center"}}>
-                      오늘부터 1개월 이내만 선택 가능
+                      {/* ← [2026-12-07] 고정 문구 → 한도 값(maxDate)에서 생성 (어드민·비어드민 모두 실제 한도 날짜 표기) */}
+                      {fmtDateFull(maxDate)}까지 선택 가능
                     </div>
                   </div>
                 )}
