@@ -76,6 +76,11 @@
  *      · addBooking: 기본 유효성에 purpose 필수(+기타 상세) 추가, nb에 purpose/purposeDetail 포함
  *        → 반복 예약 전 회차 동일값 / 'created'·'pending' 알림 payload에 스프레드로 자동 포함
  *      · updateBooking: changes에 purpose/purposeDetail 추가 (수정 모달 목적 변경 허용, 고지 확정)
+ *  - [2026-12-07] 반복예약 종료일 연말 경계 수정 — 12월부터는 내년 12/31 (고지 확정)
+ *      · 증상: 12월에 내년 날짜로 반복 예약 시 생성 대상 0건 ("반복 예약 가능한 날짜가 없습니다")
+ *      · 원인: addBooking 반복 종료일이 "오늘이 속한 해의 12/31" 고정 → 시작일(내년) > 종료일(올해 말)
+ *      · 변경: maxD.setMonth(11, 31) → yearEndLimitStr() (utils/time.ts SSOT, BookingModal recurPreview 와 동일 함수)
+ *      · 불변: 충돌 검사·insertBooking 루프·대리예약 단건 제한·비어드민 경로 일체 그대로
  *  - [2026-05-28] 반복예약 종료일 정책 변경 — today+1개월 → 올해 12/31 (어드민 전용)
  *      · 대상: addBooking 반복 날짜 생성 maxDate (L744)
  *      · 변경: maxD.setMonth(getMonth()+1) → maxD.setMonth(11, 31) (올해 12월 31일)
@@ -331,7 +336,7 @@ import { HeaderNav } from './components/layout/HeaderNav'  // ← [2026-05-04] A
 import { todayStr, nowMinutes, tsDate, tsTime, tsMin, fmtTime, fmtTS, fmtRange,
   fmtTSRange, fmtTSFull, fmtTSRangeFull, fmtTSDateFull, timeToMin, dateToObj, objToStr, addDays, getWeekStart, nowStr,
   fmt2, makeTZ, getRoomStatus, hasTimeConflict, isRoomAvailable, getAvailableRooms,
-  DAY_NAMES, MONTH_NAMES, HOURS, CHECKIN_WINDOW_MIN } from './utils/time'
+  DAY_NAMES, MONTH_NAMES, HOURS, CHECKIN_WINDOW_MIN, yearEndLimitStr } from './utils/time' // ← [2026-12-07] yearEndLimitStr 추가
 import { employmentErrorMessage } from './utils/employment' // ← [2026-07-30] 서버 재직 가드 에러 한글 매핑
 import { noshowPenaltyErrorMessage } from './utils/noshowPenalty' // ← [2026-08-10] 노쇼 이용 제재(20260743) 차단 에러 한글 매핑
 import { isApprovalRequestClosed, approvalLeadMessage, approvalLeadErrorMessage } from './utils/pendingStatus' // ← [2026-11-23] 승인룸 직전 신청 차단 (판정 SSOT + DB 에러 문구 변환)
@@ -1044,9 +1049,8 @@ function AppContent() {
       }
 
       // ── 반복 날짜 목록 생성 ──
-      // ← [2026-05-28] 반복 종료일 정책: today+1개월 → 올해 12/31 (어드민 전용 기능, recurPreview와 동일)
-      const maxD = new Date(); maxD.setMonth(11, 31); // ← 11=12월, 31일 → 올해 마지막날(연도 불변)
-      const maxDateStr = objToStr(maxD);
+      // ← [2026-12-07] 반복 종료일: 올해 12/31 고정 → SSOT yearEndLimitStr() (1~11월 올해 말 / 12월 내년 말, recurPreview와 같은 함수)
+      const maxDateStr = yearEndLimitStr(); // ← [2026-12-07] 12월에 내년 날짜로 반복 예약 시 0건 되던 문제 수정
       const targetDates = [];
       if (recur === "NEVER") {
         targetDates.push(d);

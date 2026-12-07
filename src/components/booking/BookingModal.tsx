@@ -44,6 +44,20 @@
  *      · pickPurpose: 재클릭 해제, etc 이탈 시 상세 초기화
  *      · canSubmit에 purposeValid 게이트 추가 (목적 필수 + 기타면 상세 필수 — 확정 스펙)
  *      · 데스크톱: Field "목적" (회의 필드 위) / 모바일: Step1 "회의 목적 *" (회의 제목 위)
+ *  - [2026-12-07] 달력 아래 안내 문구 — 고정 문구 → 실제 한도 날짜 표기 (고지 확정 A안)
+ *      · 문제: "오늘부터 1개월 이내만 선택 가능"이 고정 글자라 어드민(연말 한도)에게도 그대로 노출 — 규칙과 문구 불일치
+ *      · 변경: `{fmtDateFull(maxDate)}까지 선택 가능` (예: 어드민 "2027년 12월 31일까지 선택 가능" / 비어드민 "2027년 1월 7일까지 선택 가능")
+ *              문구를 한도 값에서 생성하므로 규칙이 바뀌어도 어긋나지 않음. 데스크톱·모바일 달력 2곳 동일
+ *      · 불변: maxDate 계산·글자 크기·색·위치 등 스타일 일체 그대로
+ *  - [2026-12-07] 반복예약 종료일 연말 경계 수정 — 12월부터는 내년 12/31 (고지 확정)
+ *      · 증상: 12월에 내년 날짜(예: 2027-01-25)로 매일/매주 선택 시 "2027-01-25 ~ 2026-12-31 · 0건 예약 예정",
+ *              canSubmit 의 recurPreview.available > 0 게이트에 걸려 예약 확정 버튼 비활성
+ *      · 원인: recurPreview 종료일이 "오늘이 속한 해의 12/31" 고정 → 시작일(내년) > 종료일(올해 말) → 날짜 0개
+ *      · 변경: maxD2.setMonth(11, 31) → yearEndLimitStr() (utils/time.ts SSOT, App.tsx addBooking 과 동일 함수)
+ *      · 문구: 데스크톱 "매일" sub — 1~11월 "올해 말까지"(기존 그대로) / 12월 "내년 말까지"
+ *      · 시작일 선택기 maxDate(어드민)도 같은 규칙으로 통일 — 올해 12/31 고정 → yearEndLimitStr()
+ *        (12월에 어드민이 모달 안에서 내년 날짜를 고를 수 없고, 한도가 비어드민보다 좁아지던 문제. 고지 확정)
+ *      · 불변: 비어드민 한도(today+1개월)·충돌 미리보기·canSubmit·제출부 일체 그대로
  *  - [2026-05-28] 반복예약 종료일 정책 + 어드민 시작일 선택 범위 확대
  *      · 반복 종료일: today+1개월 → 올해 12/31 (recurPreview maxD2) — addBooking과 동기화 필수
  *      · 시작일 선택기(maxDate): 어드민=올해 12/31(절대 권한), 비어드민=today+1개월(기존 유지)
@@ -591,7 +605,7 @@ import { todayStr, nowMinutes, tsDate, tsTime, tsMin, fmtTime, fmtTS, fmtRange,
   fmtTSRange, timeToMin, dateToObj, objToStr, addDays, getWeekStart, nowStr,
   fmt2, makeTZ, getRoomStatus, hasTimeConflict, isRoomAvailable, getAvailableRooms,
   fmtDateFull, // ← [Phase C] 날짜 풀 표기 ("2026년 5월 1일")
-  DAY_NAMES, MONTH_NAMES, HOURS, CHECKIN_WINDOW_MIN } from '../../utils/time'
+  DAY_NAMES, MONTH_NAMES, HOURS, CHECKIN_WINDOW_MIN, yearEndLimitStr } from '../../utils/time' // ← [2026-12-07] yearEndLimitStr 추가
 import { isApprovalRequestClosed } from '../../utils/pendingStatus'  // ← [2026-11-23] 승인룸 직전 신청 차단 판정 SSOT
 import { getFloor } from '../../data/floors'
 // [2026-04-17 Step 3] searchGraphUsers import 제거 — 참석자 검색을 DB 호출에서 메모리 필터링(usersProp 기반)으로 전환
@@ -1051,10 +1065,10 @@ export function BookingModal({prefill, date:initDate, editBooking=null, onClose,
   const { vh: vvHeight, off: vvOff } = useVisualViewport();
   const today = todayStr();
   // ← [2026-05-28] 시작일 선택 범위: 어드민=올해 12/31(절대 권한), 비어드민=today+1개월(기존 유지)
+  // ← [2026-12-07] 어드민 한도: 올해 12/31 고정 → yearEndLimitStr() (1~11월 올해 말 / 12월 내년 말 — 반복 종료일과 같은 규칙)
   const maxDateObj = new Date();
-  if (isAdmin) maxDateObj.setMonth(11, 31);                  // ← 어드민: 올해 12월 31일
-  else         maxDateObj.setMonth(maxDateObj.getMonth()+1); // ← 비어드민: 기존 today+1개월
-  const maxDate = objToStr(maxDateObj);
+  maxDateObj.setMonth(maxDateObj.getMonth()+1);              // ← 비어드민: 기존 today+1개월 (계산식 그대로)
+  const maxDate = isAdmin ? yearEndLimitStr() : objToStr(maxDateObj); // ← [2026-12-07] 어드민만 연말 한도 SSOT 사용
 
   const [bookingDate, setBookingDate] = useState(
     // ← [2026-04-19 P1] editBooking이면 그 예약의 날짜 유지(과거 예약 수정 가능),
@@ -1320,9 +1334,8 @@ export function BookingModal({prefill, date:initDate, editBooking=null, onClose,
   // 반복 예약 미리보기: 전체 날짜 목록 + 회의실 선택 시 충돌 날짜까지 계산
   const recurPreview = useMemo(() => {
     if (editBooking || recur === "NEVER") return { total: 1, available: 1, conflictDates: [], allDates: [] };
-    // ← [2026-05-28] 반복 종료일 정책: today+1개월 → 올해 12/31 (어드민 전용, App.tsx addBooking과 동일)
-    const maxD2 = new Date(); maxD2.setMonth(11, 31); // ← 11=12월, 31일 → 올해 마지막날(연도 불변)
-    const maxStr = objToStr(maxD2);
+    // ← [2026-12-07] 반복 종료일: 올해 12/31 고정 → SSOT yearEndLimitStr() (1~11월 올해 말 / 12월 내년 말, App.tsx addBooking과 같은 함수)
+    const maxStr = yearEndLimitStr(); // ← [2026-12-07] 12월에 내년 날짜로 반복 예약 시 0건 되던 문제 수정
     const startDow = dateToObj(bookingDate).getDay();
     const allDates = [];
     let cur = dateToObj(bookingDate);
@@ -2170,7 +2183,8 @@ export function BookingModal({prefill, date:initDate, editBooking=null, onClose,
                       })}
                     </div>
                     <div style={{marginTop:10,paddingTop:8,borderTop:"1px solid #F1F5F9",fontSize:10,color:"#94A3B8",textAlign:"center"}}>
-                      오늘부터 1개월 이내만 선택 가능
+                      {/* ← [2026-12-07] 고정 문구 → 한도 값(maxDate)에서 생성 (어드민·비어드민 모두 실제 한도 날짜 표기) */}
+                      {fmtDateFull(maxDate)}까지 선택 가능
                     </div>
                   </div>
                 )}
@@ -2574,7 +2588,8 @@ export function BookingModal({prefill, date:initDate, editBooking=null, onClose,
                       })}
                     </div>
                     <div style={{marginTop:10,paddingTop:8,borderTop:"1px solid #F1F5F9",fontSize:10,color:"#94A3B8",textAlign:"center"}}>
-                      오늘부터 1개월 이내만 선택 가능
+                      {/* ← [2026-12-07] 고정 문구 → 한도 값(maxDate)에서 생성 (어드민·비어드민 모두 실제 한도 날짜 표기) */}
+                      {fmtDateFull(maxDate)}까지 선택 가능
                     </div>
                   </div>
                 )}
@@ -3080,7 +3095,7 @@ export function BookingModal({prefill, date:initDate, editBooking=null, onClose,
                 {[
                   {val:"NEVER",      label:"반복 안함", sub:"단일"},
                   // ← [2026-05-28] '시작일~1달' → '올해 말까지' (정책 일치)
-                  {val:"EVERY_DAY",  label:"매일",      sub:"올해 말까지"},
+                  {val:"EVERY_DAY",  label:"매일",      sub: yearEndLimitStr().slice(0,4) === today.slice(0,4) ? "올해 말까지" : "내년 말까지"}, // ← [2026-12-07] 12월에는 종료일이 내년 12/31 → 문구도 정책과 일치
                   {val:"EVERY_WEEK", label:"매주",      sub:`매주 ${DAY_NAMES[dateToObj(bookingDate).getDay()]}요일`},
                 ].map(o=>{
                   // ← [2026-05-28] 어드민 전용 섹션 — 모든 옵션 활성화 (기존: o.val!=="NEVER")

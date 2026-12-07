@@ -2,6 +2,17 @@
  * shipping.ts — 운송내역서 임시 등록 페이지(#shipping) 판정·라벨 SSOT
  *
  * ✅ 변경 이력
+ *  - [2026-12-02 신규 등록 종료] 고지 확정 — 그룹웨어 정상화에 따라 일반 직원의 신규 등록만 종료 (DB 20261027_shipping_registration_close.sql)
+ *      · 종료 여부 · 등록 가능 여부 판정은 DB shipping_registration_state() 한 곳. 이 파일은 안내 문구 · 상단 칩 문구 · 상태 조회 실패 시 기본값만 정의한다.
+ *      · 오류 문구 1개(REGISTRATION_CLOSED) 추가
+ *  - [2026-12-02 필수 4칸] 고지 확정 — 발신처·수신처의 회사·주소를 필수 입력으로 (DB 20261026_shipping_required.sql)
+ *      · 배경: 수신처 회사를 비운 채 등록된 건이 운영에서 5건 나왔다. 4칸이 필수 목록 · 라벨 표시 · DB 검증에서 모두 빠져 있었다.
+ *      · SHIPPING_REQUIRED_FIELDS 에 sender_company · sender_addr1 · receiver_company · receiver_addr1 추가(화면 입력 순서로 정렬)
+ *      · 수신처 회사 칸 안내문 · 입력 예시(SHIPPING_RECEIVER_COMPANY_HINT · _PLACEHOLDER) 추가
+ *  - [2026-11-30 발송 상태] 고지 확정 — 임시 페이지 운영 연장에 따른 기능 추가 (DB 20261025_shipping_sent.sql)
+ *      · 발송 여부 판정(isShippingSent) · 라벨(발송완료/미발송) · 발송 일시 표기 · 관리자 퀵 필터(기간 · 상태) 정의
+ *      · 오류 문구 3개(SENT_LOCKED · NOT_SHIPPING_ADMIN · NOT_SENT_YET) · 엑셀 2열 추가(발송 상태 · 발송 일시 — 맨 끝 Y·Z, 기존 24열 순서 불변)
+ *      · 관리자 목록 한 페이지 건수 50 · 100 (기본 50)
  *  - [2026-11-19 주소 검색] 우편번호 칸 라벨(sender_zip · receiver_zip) 추가 — 저장 전용(20261024). 엑셀·라벨·관리자 목록 정의는 그대로(우편번호 미노출)
  *  - [2026-11-19] 신규 — 그룹웨어 이관 기간(2026-11-23~) 대체 페이지 (고지 확정 "SPACE 내 단독 페이지로 구현")
  *
@@ -10,6 +21,9 @@
  *    · 화면 라벨·엑셀 값·기본값·오류 문구는 이 파일에서만 정의한다.
  *    · 수발신번호(접두어·순번)는 DB 가 만든다 — 화면은 번호를 조립하지 않는다(shipping_no_prefix 가 접두어 SSOT).
  */
+
+import { tsDate, tsTime, addDays } from '../utils/time'   // ← [2026-11-30 발송 상태] 발송 일시 KST 표기 · 퀵 필터 날짜 계산
+import type { ShippingRegistrationState } from '../types/shipping'   // ← [2026-12-02 신규 등록 종료] 상태 조회 실패 시 기본값의 형
 
 export interface ShippingOption<T extends string = string> { code: T; label: string }
 
@@ -52,6 +66,42 @@ export const regionLabel    = (c: string | null | undefined) => labelOf(SHIPPING
 /** 청구여부 — 화면 Yes/No, 엑셀·목록 Y/N */
 export const billableMark   = (b: boolean) => (b ? 'Y' : 'N')
 
+// ── [2026-11-30 발송 상태] ─────────────────────────────────────────────
+/** 발송 여부 판정(SSOT) — DB 와 같은 식: sent_at 이 있으면 발송 완료 */
+export const isShippingSent = (r: { sent_at?: string | null }) => !!r.sent_at
+export const SHIPPING_SENT_LABEL = { sent: '발송완료', unsent: '미발송' } as const
+export const shippingSentLabel = (r: { sent_at?: string | null }) => (isShippingSent(r) ? SHIPPING_SENT_LABEL.sent : SHIPPING_SENT_LABEL.unsent)
+/** 발송 일시 표기 — 'YYYY-MM-DD HH:MM' (KST). 미발송이면 '' */
+export const shippingSentStamp = (r: { sent_at?: string | null }) => (r.sent_at ? `${tsDate(r.sent_at)} ${tsTime(r.sent_at)}` : '')
+
+/** 관리자 퀵 필터 — 상태 */
+export type ShippingSentFilter = '' | 'unsent' | 'sent'
+export const SHIPPING_SENT_FILTERS: ShippingOption<ShippingSentFilter>[] = [
+  { code: '',       label: '전체' },
+  { code: 'unsent', label: '미발송' },
+  { code: 'sent',   label: '발송' },
+]
+/** 관리자 퀵 필터 — 기간(신청일자 기준). 일주일 = 오늘 포함 최근 7일, 전체 기간 = 날짜 제한 없음 */
+export type ShippingPeriod = 'today' | 'yesterday' | 'week' | 'all'
+export const SHIPPING_PERIODS: ShippingOption<ShippingPeriod>[] = [
+  { code: 'today',     label: '오늘' },
+  { code: 'yesterday', label: '어제' },
+  { code: 'week',      label: '일주일' },
+  { code: 'all',       label: '전체 기간' },
+]
+export function shippingPeriodRange(p: ShippingPeriod, today: string): { from: string; to: string } {
+  if (p === 'today')     return { from: today, to: today }
+  if (p === 'yesterday') return { from: addDays(today, -1), to: addDays(today, -1) }
+  if (p === 'week')      return { from: addDays(today, -6), to: today }
+  return { from: '', to: '' }
+}
+/** 조회기간이 어느 퀵 필터와 같은지 (직접 고른 기간이면 null) */
+export function shippingPeriodOf(from: string, to: string, today: string): ShippingPeriod | null {
+  return SHIPPING_PERIODS.find(o => { const r = shippingPeriodRange(o.code, today); return r.from === from && r.to === to })?.code ?? null
+}
+/** 관리자 목록 한 페이지 건수 (첫 값이 기본) */
+export const SHIPPING_ADMIN_PAGE_SIZES = [50, 100] as const
+
 /** 주소 표기 — 기본주소 + 띄어쓰기 + 상세주소 (그룹웨어 엑셀과 동일: 상세가 비어도 띄어쓰기는 남는다) */
 export const joinAddress = (addr1: string, addr2: string) => `${addr1 ?? ''} ${addr2 ?? ''}`
 
@@ -80,11 +130,35 @@ export const SHIPPING_FIELD_LABELS: Record<string, string> = {
   sender_zip: '발신처 우편번호', receiver_zip: '수신처 우편번호',   // ← [2026-11-19 주소 검색]
 }
 
-/** 필수 칸 — DB shipping_fill 과 같은 목록(서버가 최종 판정, 화면은 안내용) */
+/** 필수 칸 — DB shipping_fill 과 같은 목록(서버가 최종 판정, 화면은 안내용). 순서 = 화면 입력 순서(첫 오류 안내가 이 순서를 따른다) */
 export const SHIPPING_REQUIRED_FIELDS = [
   'project_no', 'billable', 'item_type', 'direction', 'quantity', 'region',
-  'sender_name', 'sender_phone', 'receiver_name', 'receiver_phone',
+  'sender_company', 'sender_name', 'sender_phone', 'sender_addr1',           // ← [2026-12-02 필수 4칸] 발신처 회사 · 주소 추가
+  'receiver_company', 'receiver_name', 'receiver_phone', 'receiver_addr1',   // ← [2026-12-02 필수 4칸] 수신처 회사 · 주소 추가
 ] as const
+
+/** [2026-12-02 필수 4칸] 수신처 회사 칸 — 입력 예시 · 칸 아래 안내문. 주소 검색이 채우는 건물명과 받는 곳 이름은 다를 수 있어 직접 입력을 받는다 */
+export const SHIPPING_RECEIVER_COMPANY_PLACEHOLDER = '병원·기관·회사명'                                              // ← [2026-12-02 필수 4칸]
+export const SHIPPING_RECEIVER_COMPANY_HINT = "주소 검색으로는 채워지지 않습니다. 직접 입력해 주세요. 개인에게 보낼 때는 '개인'이라고 적습니다."   // ← [2026-12-02 필수 4칸]
+
+// ── [2026-12-02 신규 등록 종료] ─────────────────────────────────────────
+/** 상단 칩 문구 — 운영 중 / 신규 등록 종료 */
+export const SHIPPING_CHIP = { open: '임시 등록', closed: '신규 등록 종료' } as const
+/** 신규 등록 종료 안내(모든 메뉴 위 배너). adminLine 은 등록이 계속 가능한 계정(운송내역서 관리자)에게만 보인다 */
+export const SHIPPING_CLOSED_NOTICE = {
+  title: '그룹웨어가 정상화되어 이 페이지의 신규 등록을 종료했습니다',
+  lines: [
+    '운송내역서 신규 등록은 그룹웨어 [확장기능 > 운송내역서]에서 해 주세요.',
+    '이 페이지에서는 이미 등록한 건의 조회·인쇄를 계속 할 수 있습니다.',
+  ],
+  adminLine: '운송내역서 관리자 계정은 이 페이지에서 계속 등록할 수 있습니다.',
+} as const
+/**
+ * 상태 조회(shipping_registration_state)가 실패했을 때 화면이 쓰는 값 — 이전과 같이 동작(배너 없음 · 등록 버튼 표시).
+ * 등록을 막는 것은 서버다: 종료 중이면 shipping_create 가 REGISTRATION_CLOSED 로 거절하고 화면은 아래 오류 문구를 띄운다.
+ * (DB 를 롤백해 함수가 없어진 경우에도 화면을 다시 배포하지 않고 예전처럼 쓰게 된다)
+ */
+export const SHIPPING_REGISTRATION_FALLBACK: ShippingRegistrationState = { closed: false, can_register: true }
 
 /** 수량 형식 — DB 와 같은 식(숫자만 · 1 이상) */
 export const SHIPPING_QUANTITY_RE = /^[1-9][0-9]{0,5}$/
@@ -104,6 +178,10 @@ export function shippingErrorMessage(raw: string): string {
   if (code.startsWith('NOT_FOUND'))          return '이미 삭제되었거나 없는 건입니다.'
   if (code.startsWith('NOT_OWNER'))          return '본인이 등록한 건만 수정·삭제할 수 있습니다.'
   if (code.startsWith('EDIT_WINDOW_CLOSED')) return '등록한 당일에만 수정·삭제할 수 있습니다.'
+  if (code.startsWith('SENT_LOCKED'))        return '발송 완료된 건은 수정·삭제할 수 없습니다. 변경이 필요하면 MS팀에 요청해 주세요.'   // ← [2026-11-30 발송 상태]
+  if (code.startsWith('NOT_SHIPPING_ADMIN')) return '운송내역서 관리자만 할 수 있는 작업입니다.'                                        // ← [2026-11-30 발송 상태]
+  if (code.startsWith('NOT_SENT_YET'))       return '운송장번호는 발송 완료 처리한 뒤에 입력할 수 있습니다.'                              // ← [2026-11-30 발송 상태]
+  if (code.startsWith('REGISTRATION_CLOSED')) return '신규 등록이 종료되었습니다. 그룹웨어 [확장기능 > 운송내역서]에서 등록해 주세요.'   // ← [2026-12-02 신규 등록 종료] 서버 문구 뒤의 한글(이전 화면용)은 쓰지 않는다
   if (code.startsWith('ITEM_TYPE_LOCKED'))   return '항목은 수발신번호와 묶여 있어 바꿀 수 없습니다. 삭제 후 다시 등록해 주세요.'
   return code || '처리 중 오류가 발생했습니다.'
 }
@@ -128,8 +206,9 @@ export const SHIPPING_EXCEL = {
   title: '운송 내역서',
   headers: ['사원명', '사원ID', '수신처', '수신인', '수신인 전화번호', '수신인 주소', '수발신번호', '수발 형태', '항목', '단위',
             '내용물', '수량', '발신처', '발신인', '발신인 전화번호', '발신인 주소', '신청 일자', '지역', '사용 금액', '무게(g)',
-            '운송장 번호', '프로젝트 번호', '청구여부', '비고'],
-  widths: [11.5, 13.0, 24.4, 10.4, 18.4, 110.5, 21.2, 12.9, 14.1, 8.6, 34.9, 8.6, 20.7, 10.4, 18.4, 65.9, 14.5, 13.6, 12.9, 10.8, 15.0, 16.6, 12.3, 8.6],
+            '운송장 번호', '프로젝트 번호', '청구여부', '비고',
+            '발송 상태', '발송 일시'],   // ← [2026-11-30 발송 상태] 맨 끝 Y·Z — 기존 A~X 순서는 그대로
+  widths: [11.5, 13.0, 24.4, 10.4, 18.4, 110.5, 21.2, 12.9, 14.1, 8.6, 34.9, 8.6, 20.7, 10.4, 18.4, 65.9, 14.5, 13.6, 12.9, 10.8, 15.0, 16.6, 12.3, 8.6, 12.0, 19.0],   // ← [2026-11-30 발송 상태] Y·Z 폭
   /** 0-based 열 번호 — 왼쪽 정렬(주소) / 오른쪽 정렬(수량·사용금액·무게). 나머지는 가운데 */
   leftCols: [5, 15],
   rightCols: [11, 18, 19],
