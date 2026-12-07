@@ -66,7 +66,7 @@
  *  - [2026-12-07] 반복예약 종료일 연말 경계 수정 — 12월부터는 내년 12/31 (고지 확정)
  *      · 증상: 12월에 내년 날짜로 반복 예약 시 생성 대상 0건 ("반복 예약 가능한 날짜가 없습니다")
  *      · 원인: addBooking 반복 종료일이 "오늘이 속한 해의 12/31" 고정 → 시작일(내년) > 종료일(올해 말)
- *      · 변경: maxD.setMonth(11, 31) → recurEndDateStr() (utils/time.ts SSOT, BookingModal recurPreview 와 동일 함수)
+ *      · 변경: maxD.setMonth(11, 31) → yearEndLimitStr() (utils/time.ts SSOT, BookingModal recurPreview 와 동일 함수)
  *      · 불변: 충돌 검사·insertBooking 루프·대리예약 단건 제한·비어드민 경로 일체 그대로
  *  - [2026-05-28] 반복예약 종료일 정책 변경 — today+1개월 → 올해 12/31 (어드민 전용)
  *      · 대상: addBooking 반복 날짜 생성 maxDate (L744)
@@ -323,7 +323,7 @@ import { HeaderNav } from './components/layout/HeaderNav'  // ← [2026-05-04] A
 import { todayStr, nowMinutes, tsDate, tsTime, tsMin, fmtTime, fmtTS, fmtRange,
   fmtTSRange, fmtTSFull, fmtTSRangeFull, fmtTSDateFull, timeToMin, dateToObj, objToStr, addDays, getWeekStart, nowStr,
   fmt2, makeTZ, getRoomStatus, hasTimeConflict, isRoomAvailable, getAvailableRooms,
-  DAY_NAMES, MONTH_NAMES, HOURS, CHECKIN_WINDOW_MIN, recurEndDateStr } from './utils/time' // ← [2026-12-07] recurEndDateStr 추가
+  DAY_NAMES, MONTH_NAMES, HOURS, CHECKIN_WINDOW_MIN, yearEndLimitStr } from './utils/time' // ← [2026-12-07] yearEndLimitStr 추가
 import { employmentErrorMessage } from './utils/employment' // ← [2026-07-30] 서버 재직 가드 에러 한글 매핑
 import { noshowPenaltyErrorMessage } from './utils/noshowPenalty' // ← [2026-08-10] 노쇼 이용 제재(20260743) 차단 에러 한글 매핑
 import { getFloor } from './data/floors'
@@ -1025,8 +1025,8 @@ function AppContent() {
       // is_admin_only 회의실은 pending 상태로 생성 (아래 isAdminOnlyRoom 변수로 처리)
 
       // ── 반복 날짜 목록 생성 ──
-      // ← [2026-12-07] 반복 종료일: 올해 12/31 고정 → SSOT recurEndDateStr() (1~11월 올해 말 / 12월 내년 말, recurPreview와 같은 함수)
-      const maxDateStr = recurEndDateStr(); // ← [2026-12-07] 12월에 내년 날짜로 반복 예약 시 0건 되던 문제 수정
+      // ← [2026-12-07] 반복 종료일: 올해 12/31 고정 → SSOT yearEndLimitStr() (1~11월 올해 말 / 12월 내년 말, recurPreview와 같은 함수)
+      const maxDateStr = yearEndLimitStr(); // ← [2026-12-07] 12월에 내년 날짜로 반복 예약 시 0건 되던 문제 수정
       const targetDates = [];
       if (recur === "NEVER") {
         targetDates.push(d);
