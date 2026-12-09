@@ -3,6 +3,16 @@ import type { Booking, ConflictResult, RoomStatus } from '../types'
 /**
  * time.ts
  * ✅ 변경 이력
+ *  - [2026-12-09 체크인 활성 10분 전으로 확대] CHECKIN_EARLY_MIN 5 → 10 + '곧 시작' 구간 SSOT(isStartingSoon) 신규
+ *    · 요청: 체크인 가능 시간을 늘려 달라는 요청 (고지 확정 2026-12-09)
+ *    · 정책: 체크인 활성 윈도우 [start-5분, start+10분) → [start-10분, start+10분) (총 20분)
+ *    · 노쇼 cutoff(start+10분)는 변동 없음 — CHECKIN_WINDOW_MIN 그대로
+ *    · 함께 발견한 문제: '곧 시작' 구간의 끝(10분 전)이 6곳에 숫자 10 으로 따로 박혀 있어
+ *            (HomeView · MyPage · DetailModal · BookingStatusBadge×3) EARLY 를 10 으로 올리면 구간이 조용히 사라짐
+ *    · 해결(A안, 고지 확정): '곧 시작' = 체크인 활성 직전 CHECKIN_SOON_LEAD_MIN(5)분 → 15~10분 전.
+ *            판정을 isStartingSoon() 한 곳으로 통일하고 6곳은 이 함수만 호출
+ *    · getRoomStatus 의 '곧 사용' 진입(15분 전)도 같은 두 상수의 합으로 표현 — 값은 15 그대로(동작 불변)
+ *    · 짝 변경: checkin-reminder(체크인 요청 메일 10분 전 + 정각 알림 2종), notification-types 문구
  *  - [2026-12-07 연말 한도 SSOT] yearEndLimitStr 헬퍼 신규 (반복예약 종료일 + 어드민 시작일 선택 한도 공용)
  *    · 증상: 12월에 내년 날짜(예: 2027-01-25)로 반복 예약을 걸면 "0건 예약 예정" + 예약 확정 비활성
  *    · 원인: 반복 종료일이 "오늘이 속한 해의 12/31" 고정(App.tsx addBooking / BookingModal recurPreview 2곳 복붙)
@@ -49,7 +59,8 @@ export const HOURS = Array.from({ length: 12 }, (_, i) => i + 7); // ← [2026-0
 export const DAY_NAMES = ["일","월","화","수","목","금","토"];
 export const MONTH_NAMES = ["1월","2월","3월","4월","5월","6월","7월","8월","9월","10월","11월","12월"];
 export const CHECKIN_WINDOW_MIN = 10; // 시작 후 체크인 윈도우 (= 노쇼 cutoff). 변동 금지.
-export const CHECKIN_EARLY_MIN  = 5;  // ← [2026-05-12] 시작 전 체크인 윈도우. 정책 변경 시 이 값만 수정.
+export const CHECKIN_EARLY_MIN  = 10; // ← [2026-12-09] 5 → 10 (고지 확정). 시작 전 체크인 윈도우. 정책 변경 시 이 값만 수정. (Edge checkin-reminder 의 같은 이름 상수와 짝)
+export const CHECKIN_SOON_LEAD_MIN = 5; // ← [2026-12-09] 신규. '곧 시작' 안내 구간 길이 — 체크인 활성 직전 5분 (= 15~10분 전)
 
 export function fmt2(n) { return String(n).padStart(2,"0"); }
 
@@ -248,7 +259,7 @@ export function getAvailableRooms(allRooms, bookings, date, startTime, endTime, 
 //   영향: isAct/nci/tl 등 다른 곳은 분 단위 그대로 유지 (의미 보존)
 //
 // 정책: 체크인 활성 윈도우 = [start_at - CHECKIN_EARLY_MIN, start_at + CHECKIN_WINDOW_MIN)
-//       즉, 시작 5분 전부터 시작 후 10분까지 총 15분간 활성
+//       즉, 시작 10분 전부터 시작 후 10분까지 총 20분간 활성  ← [2026-12-09] 5분 전·총 15분 → 10분 전·총 20분
 //
 // 분산 위험 차단:
 //   · DetailModal 체크인 버튼 분기
@@ -260,14 +271,14 @@ export function getAvailableRooms(allRooms, bookings, date, startTime, endTime, 
 //
 // 가드:
 //   ① b.start_at 존재 — 누락 시 false (방어)
-//   ② nowMs ∈ [startMs - 5분, startMs + 10분) — ms 단위 시간 윈도우
+//   ② nowMs ∈ [startMs - 10분, startMs + 10분) — ms 단위 시간 윈도우  ← [2026-12-09] 5분 → 10분
 //   ③ status === 'confirmed' — pending/cancelled/rejected 차단
 //   ④ !checkedIn — 이미 체크인한 건 false (체크인 → 다른 라벨로 전환)
 //   ⑤ !autoCancelled — 노쇼/만료 차단
 //   ⑥ !earlyEnded — 조기반납 차단
 //
 // 주의: isAct(회의 진행중)과 다른 개념. isAct는 [sm, em] 진행 시간대.
-//       isCheckinable은 체크인 가능 시간대 (시작 전 5분 포함).
+//       isCheckinable은 체크인 가능 시간대 (시작 전 10분 포함).  ← [2026-12-09] 5분 → 10분
 export function isCheckinable(b: Booking): boolean {
   if (!b.start_at) return false
   const nowMs   = Date.now()
@@ -279,6 +290,26 @@ export function isCheckinable(b: Booking): boolean {
       && !b.checkedIn
       && !b.autoCancelled
       && !b.earlyEnded
+}
+
+// ─── '곧 시작' 안내 구간 (SSOT) ──────────────────────────────────────────
+// ← [2026-12-09] 신규 — 체크인 활성 직전 CHECKIN_SOON_LEAD_MIN 분 동안의 "곧 시작" 안내 구간 판정
+//
+// 정책(A안, 고지 확정): 시작 15분 전 ~ 10분 전 = "곧 시작" (비활성 안내), 10분 전부터는 체크인 활성이 자리 대체
+//   구간 = (CHECKIN_EARLY_MIN, CHECKIN_EARLY_MIN + CHECKIN_SOON_LEAD_MIN] 분 전  (분 단위 — 기존 6곳과 같은 단위)
+//
+// 배경: 기존에는 이 구간이 `tl > CHECKIN_EARLY_MIN && tl <= 10` 으로 6곳에 복붙돼 있었다.
+//       끝값 10 이 상수가 아니라 숫자라서 CHECKIN_EARLY_MIN 을 10 으로 올리면 (10, 10] = 빈 구간이 된다.
+//
+// 사용처 (이 함수만 호출 — 조건 직접 작성 금지):
+//   · HomeView / MyPage 미니카드 isSoon
+//   · DetailModal showCheckinWait ("곧 시작" 비활성 버튼)
+//   · BookingStatusBadge countdown 칩 3곳 (isConfirmed 양보 조건 · hasAny · chipList)
+//
+// 인자: minsUntil = 시작까지 남은 분 (tsMin(start_at) - nowMinutes()). 오늘 예약 여부 등 나머지 가드는 호출 측 그대로.
+export function isStartingSoon(minsUntil: number): boolean {
+  return minsUntil > CHECKIN_EARLY_MIN
+      && minsUntil <= CHECKIN_EARLY_MIN + CHECKIN_SOON_LEAD_MIN
 }
 
 // ─── 시작 전 체크인 완료 대기 (SSOT) ─────────────────────────────────────
@@ -400,9 +431,9 @@ export function getRoomStatus(roomId: number, bookings: Booking[], date: string)
   const next = dayBks.filter(b => tsMin(b.start_at) > now).sort((a,b) => a.start_at.localeCompare(b.start_at))[0];
   if (next && isToday) {
     const minsUntil = tsMin(next.start_at) - now;
-    if (minsUntil <= 15) {
-      // ── [2026-05-12] 5분 전 윈도우의 체크인 대기 상태 감지 ──────────────
-      // 정책: 시작 5분 전부터 시작 직전까지 미체크인 confirmed 예약이 있으면
+    if (minsUntil <= CHECKIN_EARLY_MIN + CHECKIN_SOON_LEAD_MIN) {  // ← [2026-12-09] 숫자 15 → 상수 합(10+5=15). 값·동작 불변 — '곧 시작' 구간과 같은 근거로 묶음
+      // ── [2026-05-12] 체크인 윈도우의 체크인 대기 상태 감지 ──────────────
+      // 정책: 체크인 활성 시점(시작 10분 전 ← [2026-12-09] 5분 → 10분)부터 시작 직전까지 미체크인 confirmed 예약이 있으면
       //       RoomStatusBadge에서 "체크인 대기 중" 칩을 노출 ("곧 사용" 대신)
       // 가드: isCheckinable SSOT 사용 (status='confirmed' + !checkedIn + !autoCancelled + !earlyEnded)
       //       에메랄드 룸 pending(승인 대기)은 status='pending'이므로 자동 배제

@@ -13,6 +13,15 @@
  * ═══════════════════════════════════════════════════════════════════════════
  * 변경 이력
  * ═══════════════════════════════════════════════════════════════════════════
+ * [2026-12-09] 체크인 활성 10분 전 확대 + 정각 알림 2종 (고지 확정)
+ *   · checkin_before_5: 발송 시점 시작 5분 전 → 10분 전(checkin-reminder), 문구 '5분 전' → '10분 전'
+ *     타입 키는 유지 — notification_logs · notifications 이력이 이 키로 쌓여 있어 이름을 바꾸면 이력이 갈라진다
+ *   · 신규 checkin_at_start: 시작 정각에 미체크인 → 체크인 재요청 (예약자+참석자)
+ *   · 신규 meeting_started : 시작 정각에 체크인 완료 → 회의 시작 알림 (예약자+참석자)
+ *     정각에 체크인 여부를 보고 둘 중 하나만 나간다 (판정은 checkin-reminder)
+ *   · checkin_warning_5(시작 5분 후 경고) · noshow 는 무변경. Teams 비대상(teamsTargetTypes 미포함) 유지
+ *   · 배포 순서: send-notification 먼저(신규 타입 정책) → checkin-reminder (역순이면 신규 타입이 400)
+ *
  * [2026-10-14] 퇴사예정 알림 3종 (departure_scheduled · departure_rescheduled · departure_cancelled)
  *   · 수신자 admins_only = required_roles ELSE NULL → profiles ADMIN 전원 (고지 확정 — 'org_' 접두어 금지)
  *   · 본문 재료 payload.booking.departure { target_name, target_dept, date_on, prev_date_on, actor_name, source }
@@ -94,7 +103,9 @@ export type NotificationType =
   //   삭제: checkin_before_10 (시작 10분 전 이동 안내), checkin_start (시작 시점 체크인 요청)
   //   신규: checkin_before_5  (시작 5분 전 체크인 요청 + CTA — 체크인 활성과 동시 발송)
   //   유지: checkin_warning_5 (시작 후 5분 자동취소 경고)
-  | 'checkin_before_5'        // 시작 5분 전 체크인 요청 (체크인 활성 시작 시점)
+  | 'checkin_before_5'        // 시작 10분 전 체크인 요청 (체크인 활성 시작 시점)  ← [2026-12-09] 5분 → 10분 전. 키 이름은 이력 보존을 위해 유지
+  | 'checkin_at_start'        // ← [2026-12-09] 신규 — 시작 정각 미체크인: 체크인 재요청
+  | 'meeting_started'         // ← [2026-12-09] 신규 — 시작 정각 체크인 완료: 회의 시작 알림
   | 'checkin_warning_5'       // 시작 5분 후 미체크인 경고 (자동취소 5분 전)
   | 'early_end'               // 회의실 조기 반납 ← [P2 v7] 2026-04-19 신규
   // 일일 리마인더
@@ -590,32 +601,97 @@ export const POLICIES: Record<NotificationType, NotificationPolicy> = {
   //     · checkin_start:     체크인 활성 시점이 5분 앞당겨졌으므로 시작 시각 메일은 불필요
   //   유지 사유: checkin_warning_5는 자동취소 임박 경고 — 정책 이미지 "노쇼 경고"와 1:1 매칭
 
+  // ← [2026-12-09 체크인 활성 10분 전 확대]
+  //   새 정책: ① 시작 10분 전(체크인 요청, 활성 동시) ② 시작 정각(미체크인=재요청 / 체크인 완료=회의 시작 알림) ③ 시작+5분(경고)
   checkin_before_5: {
-    subjectTag:         '[회의5분전]',
-    headerLabel:        '회의 시작 5분 전입니다 — 체크인해 주세요',
+    subjectTag:         '[회의10분전]',                                   // ← [2026-12-09] [회의5분전] → [회의10분전]
+    headerLabel:        '회의 시작 10분 전입니다 — 체크인해 주세요',      // ← [2026-12-09] 5분 → 10분
     headerColor:        COLORS.CYAN,
     recipients:         'booker_and_attendees',
     inappType:          'checkin_before_5',
-    inappTitleBooker:   '회의 5분 전 — 체크인해 주세요',
-    inappTitleAttendee: '참석 회의 5분 전 — 체크인해 주세요',
+    inappTitleBooker:   '회의 10분 전 — 체크인해 주세요',                 // ← [2026-12-09] 5분 → 10분
+    inappTitleAttendee: '참석 회의 10분 전 — 체크인해 주세요',            // ← [2026-12-09] 5분 → 10분
     inappTitleAdmin:    '',
     contextBanner: {
-      // ← 본문: 신규 정책 문구 (시작 5분 전부터 체크인 가능 + 시작 후 10분 자동 취소)
-      //   {NOSHOW_TIME}: email-templates.ts에서 start_at + 10분으로 자동 치환
+      // ← 본문: 정책 문구 (시작 10분 전부터 체크인 가능 + 시작 후 10분 자동 취소)  ← [2026-12-09] 5분 → 10분
+      //   {NOSHOW_TIME}: send-notification renderEmail 이 start_at + 10분(KST HH:MM)으로 치환
+      //   ← [2026-12-09] 치환 복원 — 8/10 v2 렌더 내장 때 치환이 빠져 메일에 '{NOSHOW_TIME}' 글자가 그대로 나가고 있었다
       booker: {
         ...BANNER_PRESETS.info,
-        title: '회의 시작 5분 전부터 체크인 가능합니다.\n체크인하지 않으면 회의 시작 10분 후\n노쇼처리되어 예약이 자동 취소됩니다.',
+        title: '회의 시작 10분 전부터 체크인 가능합니다.\n체크인하지 않으면 회의 시작 10분 후\n노쇼처리되어 예약이 자동 취소됩니다.',   // ← [2026-12-09] 5분 전부터 → 10분 전부터
         body:  '{NOSHOW_TIME}에 자동 취소되니, 지금 체크인해 주세요.',
       },
       attendee: {
         ...BANNER_PRESETS.info,
-        title: '회의 시작 5분 전부터 체크인 가능합니다.\n체크인하지 않으면 회의 시작 10분 후\n노쇼처리되어 예약이 자동 취소됩니다.',
+        title: '회의 시작 10분 전부터 체크인 가능합니다.\n체크인하지 않으면 회의 시작 10분 후\n노쇼처리되어 예약이 자동 취소됩니다.',   // ← [2026-12-09] 5분 전부터 → 10분 전부터
         body:  '{NOSHOW_TIME}에 자동 취소되니, 지금 체크인해 주세요.',
       },
     },
     cta: {
       booker:   CTA_CHECKIN,
       attendee: CTA_CHECKIN,
+    },
+    isCancelledStyle: false,
+  },
+
+  // ← [2026-12-09] 신규 — 시작 정각 · 미체크인: 체크인 재요청 (고지 확정: "정각에 한번 더 체크인 관련 메일")
+  //   · 발송: checkin-reminder 가 정각(±30초) 예약 중 checked_in=false 인 건에 발사
+  //   · 10분 전 요청 → 정각 재요청 → 5분 후 경고(checkin_warning_5) → 10분 후 노쇼 순서
+  checkin_at_start: {
+    subjectTag:         '[체크인필요]',
+    headerLabel:        '회의가 시작되었습니다 — 아직 체크인 전입니다',
+    headerColor:        COLORS.AMBER,
+    recipients:         'booker_and_attendees',
+    inappType:          'checkin_at_start',
+    inappTitleBooker:   '회의 시작 — 아직 체크인 전입니다',
+    inappTitleAttendee: '참석 회의 시작 — 아직 체크인 전입니다',
+    inappTitleAdmin:    '',
+    contextBanner: {
+      booker: {
+        ...BANNER_PRESETS.warning,
+        title: '회의가 시작되었습니다. 지금 체크인해 주세요.',
+        body:  '{NOSHOW_TIME}까지 체크인하지 않으면 노쇼처리되어 예약이 자동 취소됩니다.',
+      },
+      attendee: {
+        ...BANNER_PRESETS.warning,
+        title: '회의가 시작되었습니다. 지금 체크인해 주세요.',
+        body:  '{NOSHOW_TIME}까지 체크인하지 않으면 노쇼처리되어 예약이 자동 취소됩니다.',
+      },
+    },
+    cta: {
+      booker:   CTA_CHECKIN,
+      attendee: CTA_CHECKIN,
+    },
+    isCancelledStyle: false,
+  },
+
+  // ← [2026-12-09] 신규 — 시작 정각 · 체크인 완료: 회의 시작 알림 (고지 확정: "시작 전에 체크인 완료한 경우에도 회의 시작 알림")
+  //   · 발송: checkin-reminder 가 정각(±30초) 예약 중 checked_in=true 인 건에 발사
+  //   · 체크인은 끝났으므로 CTA 는 체크인이 아니라 예약 확인 (조기반납은 예약 상세에서)
+  meeting_started: {
+    subjectTag:         '[회의시작]',
+    headerLabel:        '회의가 시작되었습니다',
+    headerColor:        COLORS.INDIGO,
+    recipients:         'booker_and_attendees',
+    inappType:          'meeting_started',
+    inappTitleBooker:   '회의가 시작되었습니다',
+    inappTitleAttendee: '참석 회의가 시작되었습니다',
+    inappTitleAdmin:    '',
+    contextBanner: {
+      booker: {
+        ...BANNER_PRESETS.info,
+        title: '체크인이 완료된 회의가 시작되었습니다.',
+        body:  '회의가 일찍 끝나면 조기반납으로 회의실을 반납해 주세요.',
+      },
+      attendee: {
+        ...BANNER_PRESETS.info,
+        title: '체크인이 완료된 회의가 시작되었습니다.',
+        body:  '회의가 일찍 끝나면 조기반납으로 회의실을 반납해 주세요.',
+      },
+    },
+    cta: {
+      booker:   CTA_BOOKING_DETAIL,
+      attendee: CTA_BOOKING_DETAIL,
     },
     isCancelledStyle: false,
   },

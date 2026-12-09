@@ -2,6 +2,10 @@
  * MyPage.tsx — 내 마이페이지 (MyPageView) + 주간 뷰 (MyBookingWeeklyView)
  *
  * ✅ 변경 이력
+ *  - [2026-12-09 체크인 활성 10분 전으로 확대] 오늘 예약 미니카드 isSoon 조건을 time.ts isStartingSoon SSOT 로 교체
+ *    · 기존 `minsUntil > CHECKIN_EARLY_MIN && minsUntil <= 10` 은 끝값 10 이 숫자라 EARLY=10 이 되면 빈 구간
+ *    · 변경 후 "곧 시작"(soon) = 15~10분 전, 체크인 활성 = 10분 전 ~ 시작 후 10분 (HomeView 와 동일 패턴)
+ *    · 라벨·색·버튼 동작 무변경
  *  - [2026-05-04 STEP 5] 상단 카드 영역 재디자인 (Figma node 454:3883 1:1)
  *    · 영역 높이: 196 → 152 (더 컴팩트)
  *    · 프로필 카드 폭: 475 → 540 + min-width 320
@@ -46,7 +50,7 @@ import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { todayStr, nowMinutes, tsDate, tsTime, tsMin, fmtTime, fmtTS, fmtRange,
   fmtTSRange, fmtRangeFull, fmtTSFull, fmtTimeFull, fmtTSRangeFull, fmtTSDateFull, timeToMin, dateToObj, objToStr, addDays, getWeekStart, nowStr,
   fmt2, makeTZ, getRoomStatus, hasTimeConflict, isRoomAvailable, getAvailableRooms,
-  DAY_NAMES, MONTH_NAMES, HOURS, CHECKIN_WINDOW_MIN, CHECKIN_EARLY_MIN, isCheckinable, isCheckedInWaiting } from '../utils/time'  // ← [2026-05-28] isCheckedInWaiting 추가 — 시작 전 체크인 완료 미니카드 분기용
+  DAY_NAMES, MONTH_NAMES, HOURS, CHECKIN_WINDOW_MIN, CHECKIN_EARLY_MIN, isCheckinable, isCheckedInWaiting, isStartingSoon } from '../utils/time'  // ← [2026-12-09] isStartingSoon 추가 ('곧 시작' 구간 SSOT) / [2026-05-28] isCheckedInWaiting 추가 — 시작 전 체크인 완료 미니카드 분기용
 
 // ← [2026-05-04 STEP 4] api import 정리: cancelBooking/upsertBookingAttendees 미사용
 //   · cancelBooking: STEP 4에서 함수 제거 (취소는 부모 onCancel prop 경유)
@@ -590,8 +594,8 @@ export function MyBookingWeeklyView({bookings, currentUser, rooms=[], onDetail, 
             const isActive  = tsMin(b.start_at) <= now && now < tsMin(b.end_at) && !b.autoCancelled
             const isPast    = tsMin(b.end_at) < now
             const minsUntil = tsMin(b.start_at) - now
-            // ← [2026-05-12] isSoon 범위 변경: 10~5분 전만 "곧 시작" 표시 (5분 전부터는 isCheckinable이 자리 대체)
-            const isSoon    = minsUntil > CHECKIN_EARLY_MIN && minsUntil <= 10
+            // ← [2026-05-12] isSoon 범위 변경: 체크인 활성 직전 구간만 "곧 시작" 표시 (활성 시점부터는 isCheckinable이 자리 대체)
+            const isSoon    = isStartingSoon(minsUntil)  // ← [2026-12-09] 숫자 10 직접 비교 → SSOT (15~10분 전). 기존: minsUntil > CHECKIN_EARLY_MIN && minsUntil <= 10
             // ← [2026-05-12] cardState 분기 변경 — HomeView와 동일 패턴
             //   · "checkin" 활성 조건: isActive → isCheckinable(b) (5분 전부터 활성)
             //   · "soon"/"waiting" 라벨: "체크인 대기" → "곧 시작" (전체 라벨 통일)

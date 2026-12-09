@@ -1,5 +1,5 @@
 import type { Booking, Room } from '../../types'
-import { tsDate, tsMin, todayStr, nowMinutes, CHECKIN_EARLY_MIN, isCheckinable, isCheckedInWaiting } from '../../utils/time'  // ← [2026-05-28] isCheckedInWaiting 추가 — 시작 전 체크인 완료 칩 표시용
+import { tsDate, tsMin, todayStr, nowMinutes, CHECKIN_EARLY_MIN, isCheckinable, isCheckedInWaiting, isStartingSoon } from '../../utils/time'  // ← [2026-05-28] isCheckedInWaiting 추가 — 시작 전 체크인 완료 칩 표시용
 // ← [2026-07-23] 노쇼·기한초과 판정을 SSOT로 통일 (자체 규칙 폐기)
 import { isNoshow as isNoshowSSOT } from '../../utils/noshow'
 import { isExpiredPending as isExpiredPendingSSOT } from '../../utils/pendingStatus'
@@ -9,6 +9,11 @@ import { isBooker, isAttendee } from '../../utils/bookingOwnership'  // ← [202
  * BookingStatusBadge — 예약 상태 뱃지 묶음
  *
  * ✅ 변경 이력
+ *  - [2026-12-09 체크인 활성 10분 전으로 확대] "곧 시작"(countdown) 칩 구간을 time.ts isStartingSoon SSOT 로 교체
+ *    · 기존 조건 `tl > CHECKIN_EARLY_MIN && tl <= 10` 이 3곳(isConfirmed 양보 · hasAny · chipList)에 복붙,
+ *      끝값 10 이 숫자라 EARLY=10 이 되면 (10,10] 빈 구간 → 칩이 조용히 사라짐
+ *    · 변경 후 "곧 시작" = 15~10분 전, "체크인 대기 중" = 10분 전 ~ 시작 후 10분 (isCheckinable 자동 반영)
+ *    · 칩 라벨·클래스·우선순위 무변경
  *  - [2026-05-28 시작 전 체크인 완료 칩 표시] 'checkin-done' 칩 조건 확장
  *    · 배경: 2026-05-12 체크인 활성 5분 전 변경 시 'checkin-done' 칩의 isAct 가드를
  *            그대로 두어, 시작 전 체크인 완료(checkedIn=true && isFuture=true) 상태에서
@@ -291,7 +296,7 @@ export function BookingStatusBadge({
                     && !b.checkedIn
                     && !b.earlyEnded
                     && !adminRoom                                  // ← Emerald 'approved' 칩과 배타
-                    && !(isToday && tl > CHECKIN_EARLY_MIN && tl <= 10)            // ← [2026-05-12] "곧 시작" 칩(10~5분 전) 우선
+                    && !(isToday && isStartingSoon(tl))                            // ← [2026-12-09] SSOT 교체 — "곧 시작" 칩(15~10분 전) 우선. 기존: tl > CHECKIN_EARLY_MIN && tl <= 10
   // ← [2026-04-24 P7-A] isOwner 판정 fallback 제거 — 이름 비교 0건 원칙 달성
   //   기존(P4-B): (currentUserId || currentUserEmail) ? isBooker(...) : (b.user === currentUser)
   //                ↑ 호환성 위해 이름 비교 fallback 유지
@@ -343,7 +348,7 @@ export function BookingStatusBadge({
     (show('checkin-done')    && b.checkedIn && (isAct || isCheckedInWaiting(b))) ||  // ← [2026-05-28] 시작 전 체크인 완료 케이스도 포함
     (show('past')            && isPast) ||
     (show('early-end')       && b.earlyEnded) ||
-    (show('countdown')       && !isAct && !b.autoCancelled && isToday && tl > CHECKIN_EARLY_MIN && tl <= 10)  // ← [2026-05-12] tl > 0 → tl > CHECKIN_EARLY_MIN: 10~5분 전만 "곧 시작" 표시
+    (show('countdown')       && !isAct && !b.autoCancelled && isToday && isStartingSoon(tl))   // ← [2026-12-09] SSOT 교체 (15~10분 전). 기존: tl > CHECKIN_EARLY_MIN && tl <= 10  // ← [2026-05-12] tl > 0 → tl > CHECKIN_EARLY_MIN: 10~5분 전만 "곧 시작" 표시
 
   if (!hasAny) return null
 
@@ -439,7 +444,7 @@ export function BookingStatusBadge({
     chipList.push(<C key="past" cls="chip-done">사용완료</C>)
   // ⑫ "곧 시작" 카운트다운 ← [2026-05-12] 라벨 "{tl}분 후" → "곧 시작" + 표시 범위 10~5분 전으로 축소
   //   · 5분 전부터는 checkin-wait 칩이 자리 대체 (사용자 정책)
-  if (show('countdown') && !isAct && !b.autoCancelled && isToday && tl > CHECKIN_EARLY_MIN && tl <= 10)
+  if (show('countdown') && !isAct && !b.autoCancelled && isToday && isStartingSoon(tl))   // ← [2026-12-09] SSOT 교체 (15~10분 전). 기존: tl > CHECKIN_EARLY_MIN && tl <= 10
     chipList.push(<C key="countdown" cls="chip-countdown">곧 시작</C>)
 
   // ← [Figma UI갱신] maxChips 미지정 시 전체 표시, 지정 시 상위 N개만

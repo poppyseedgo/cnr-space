@@ -2,6 +2,10 @@
  * notificationCatalog.ts — 알림 전수 목록 (어드민 '알림 설정' 화면의 원장)
  *
  * [2026-07-23] 신규
+ * [2026-12-09] 체크인 활성 10분 전 확대 — checkin_before_5 의 라벨·발송 시점을 '10분 전'으로 변경
+ *              (타입 키는 유지 — notification_logs · notifications 이력이 이 키로 쌓여 있다)
+ *              + 정각 알림 2종 추가: checkin_at_start(정각 미체크인 → 체크인 재요청) /
+ *                meeting_started(정각 체크인 완료 → 회의 시작 알림). 정각에 체크인 여부로 둘 중 하나만 나간다
  *
  * ═══════════════════════════════════════════════════════════════════════════
  * 이 파일이 존재하는 이유
@@ -116,8 +120,15 @@ export const NOTIFICATION_CATALOG: NotifCatalogItem[] = [
     note: 'pending_expiring 과 동일하게 발송 경로가 주석 처리된 상태.' },
 
   // ── 체크인·노쇼 ─────────────────────────────────────────────────────────
-  { type: 'checkin_before_5',   label: '체크인 5분 전',    group: '체크인·노쇼',
-    trigger: '시작 5분 전 (checkin-reminder)',       audience: 'booker_and_attendees',
+  { type: 'checkin_before_5',   label: '체크인 10분 전',   group: '체크인·노쇼',   // ← [2026-12-09] 라벨 5분 → 10분 (타입 키는 이력 보존을 위해 유지)
+    trigger: '시작 10분 전 (checkin-reminder)',      audience: 'booker_and_attendees',   // ← [2026-12-09] 발송 시점 5분 → 10분 전 (체크인 활성 시점과 동일)
+    channels: ['email','inapp'], toAdmins: false },
+  // ← [2026-12-09] 정각 알림 2종 신규 — 시작 정각에 체크인 여부를 보고 둘 중 하나만 발송 (checkin-reminder)
+  { type: 'checkin_at_start',   label: '정각 체크인 재요청', group: '체크인·노쇼',
+    trigger: '시작 정각에 미체크인 (checkin-reminder)', audience: 'booker_and_attendees',
+    channels: ['email','inapp'], toAdmins: false },
+  { type: 'meeting_started',    label: '회의 시작 알림',   group: '체크인·노쇼',
+    trigger: '시작 정각에 체크인 완료 상태 (checkin-reminder)', audience: 'booker_and_attendees',
     channels: ['email','inapp'], toAdmins: false },
   { type: 'checkin_warning_5',  label: '체크인 미완료 경고', group: '체크인·노쇼',
     trigger: '시작 5분 후 미체크인 (checkin-reminder)', audience: 'booker_and_attendees',
