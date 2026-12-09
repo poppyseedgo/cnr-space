@@ -16,8 +16,10 @@
 --         · 아직 시작 전 (서버 시각 now() < start_at)  ← 화면 시계가 아니라 DB 시계로 판정
 --         · 사람이 한 취소 (status → 'cancelled' 이고 cancelled_by ∈ user · admin · departed)
 --       통과시킬 때 checked_in 을 false 로 되돌린다.
---         이유: "취소된 예약 + checked_in=true" 는 지금까지 한 번도 없던 조합(운영 0건)이라 화면·통계 20여 곳이
---               그 조합을 본 적이 없다. 되돌려 두면 평범한 '예약자 취소' 행과 같은 모양이 된다.
+--         이유: "취소된 예약 + checked_in=true" 는 정상 흐름에서는 나올 수 없던 조합이라(최근 60일 0건.
+--               전체 기간으로는 과거 오염 데이터 22건 — 4/22~23 오픈 사고 20건 · 5/19 1건 · 9/21 1건) 화면·통계 20여 곳이
+--               그 조합을 전제로 하지 않는다. 되돌려 두면 평범한 '예약자 취소' 행과 같은 모양이 된다.
+--               ← [2026-12-09 정정] 처음엔 '운영 0건'으로 적었으나 60일 창 기준이었다. 전체 기간 실측값으로 고침
 --               체크인했던 사실은 audit_log(BOOKING_CHECKIN → BOOKING_CANCELLED)에 그대로 남는다.
 --       그대로 막는 것 (무변경):
 --         · 시작 이후의 체크인 건 취소 (진행 중 회의 보호 — 이 트리거의 원래 목적)
@@ -35,6 +37,14 @@
 -- 실행 순서: 이 파일 하나. 프론트·Edge 배포와 순서 무관 (화면은 이미 이 상태에서 [예약 취소] 버튼을 보여 주고 있다).
 -- 되돌리기: _rollback_20261209_checkin_cancel_before_start.sql
 -- 실행: Supabase SQL Editor 전체 Run (또는 MCP apply_migration)
+--
+--  - [2026-12-09 운영 적용] 12:24 KST Supabase(jjzcqpbwkkujttwxksvy) 적용 완료 — MCP apply_migration 'checkin_cancel_before_start'
+--      (이력 20261209032448, BEGIN~COMMIT 사이 본문 그대로). 고지 지시: "운영시간 규칙 무관하게 지금 배포(점심시간)".
+--      순서: PR #23 병합(main 3fbc8a3) → 이 파일 적용 → 화면 운영 배포 확인(12:25) → send-notification v124(12:40) → checkin-reminder v56(12:40)
+--      적용 전: 로컬 PG16 시뮬 19케이스 × 5단계 불일치 0, 롤백 파일 본문 = 운영 함수 md5 06f90c09(462자) 일치 확인.
+--      적용 후: block_cancel_on_checked_in 본문 md5 98d8cf75(817자) = 이 파일 본문과 일치, 트리거 활성(O),
+--               kb_chunks ga-2-2-3 문구 md5 a58117b2(340자) = 이 파일 문구와 일치.
+--      전체 배포 기록: docs/DEPLOY_CHECKIN_10MIN_20261209.md
 -- ============================================================================
 BEGIN;
 
