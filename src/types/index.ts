@@ -188,7 +188,7 @@ export interface RoomStatus {
   minsUntil?: number
   nextBooking?: Booking
   booking?: Booking
-  checkedIn?: boolean       // BUSY: 체크인 완료 여부
+  checkedIn?: boolean       // BUSY: 체크인 완료 여부 / SOON: 다음 예약이 시작 전 체크인 완료 (← [2026-12-09] SOON 분기 추가)
   checkinWaiting?: boolean  // BUSY: 유예기간 10분 이내 미체크인 / SOON: 체크인 활성 윈도우(시작 10분 전 ~, ← [2026-12-09] 5분 → 10분) 미체크인 (← [2026-05-12] SOON 분기 추가)
 }
 
