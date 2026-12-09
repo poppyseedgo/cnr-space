@@ -2,6 +2,7 @@
  * AppDrawer.tsx — 전역 사이드 드로어 내비게이션 (헤더 햄버거 트리거)
  *
  * ✅ 변경 이력
+ *  - [2026-12-09] 메뉴명 '캘린더 뷰' → '타임라인 뷰' (고지 지시 — 헤더 내비와 같은 명칭 유지 원칙). 표시 문구만 변경
  *  - [2026-09-29 WORKBOARD P2] '팀 워크스페이스' 섹션 신설 (어드민 아래·준비중 위, 미리보기 승인분)
  *      · 항목 'Work Space'(view 'workboard', ClipboardList 아이콘, MS 배지) — canWorkboard 일 때만 섹션 자체를 렌더
  *      · 권한 판정은 App 이 admin_roles 로 계산해 prop 으로 내려준다 (isAdmin=profiles.role 과 별개 축)
@@ -136,7 +137,7 @@ export function AppDrawer({ open, view, isAdmin, canWorkboard, canOrg, isMobile,
               <IcoSchedule size={18} /> 실시간 현황 {/* ← [2026-07-31] 헤더 필과 동일 명칭·SVG */}
             </button>
             <button className="btn" style={itemStyle(view === 'calendar')} onClick={() => go('calendar')}>
-              <IcoCalendar size={18} /> 캘린더 뷰
+              <IcoCalendar size={18} /> 타임라인 뷰{/* ← [2026-12-09] 캘린더 뷰 → 타임라인 뷰 */}
             </button>
 
             {/* ── 서비스 ── */}
