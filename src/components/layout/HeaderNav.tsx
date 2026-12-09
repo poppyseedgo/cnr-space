@@ -2,6 +2,7 @@
  * HeaderNav.tsx — 헤더 가운데 영역 네비게이션 (Nav pills / 홈으로 복귀 버튼)
  *
  * ✅ 변경 이력
+ *  - [2026-12-09] 내비 버튼명 '캘린더 뷰' → '타임라인 뷰' (고지 지시). 표시 문구만 변경 — view 값 'calendar'·아이콘·동작 무변경. 모바일 짧은 라벨은 '캘린더' 그대로
  *  - [2026-05-15] 버튼 padding 비대칭 미세조정 (Figma 1:1)
  *      · 데스크탑: '10px 20px' → '10px 20px 10px 18px' (좌 20→18, 우 20 유지)
  *      · 의도: 아이콘이 좌측에 있어 좌측 여백을 살짝 줄여 시각 균형 보정
@@ -71,7 +72,7 @@ export function HeaderNav({ view, onSetView, isMobile, dark }: HeaderNavProps) {
   // [2026-05-13 v7] 아이콘 lucide → custom SVG 교체
   const NAV_ITEMS = [
     { v: "home",     icon: <IcoSchedule />,  label: "실시간 현황", mLabel: "현황"   },
-    { v: "calendar", icon: <IcoCalendar />,  label: "캘린더 뷰",   mLabel: "캘린더" },
+    { v: "calendar", icon: <IcoCalendar />,  label: "타임라인 뷰", mLabel: "캘린더" },   // ← [2026-12-09] 버튼명 캘린더 뷰 → 타임라인 뷰 (고지 지시). mLabel 무변경
   ]
   const btnRefs      = useRef<(HTMLButtonElement | null)[]>([])       // ← [2026-05-07] 버튼 ref
   const containerRef = useRef<HTMLDivElement | null>(null)             // ← [2026-05-07] 컨테이너 ref
