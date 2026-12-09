@@ -3,6 +3,11 @@ import type { Booking, ConflictResult, RoomStatus } from '../types'
 /**
  * time.ts
  * ✅ 변경 이력
+ *  - [2026-12-09 회의실 카드 '체크인 완료' 칩] getRoomStatus SOON 분기에 checkedIn 전파 (고지 확정)
+ *    · 증상: 다음 예약이 시작 전에 이미 체크인됐는데 회의실 카드에는 'N분 뒤 사용'만 보임 (체크인 여부를 알 수 없음)
+ *    · 원인: SOON 분기가 '미체크인 대기(checkinWaiting)'만 돌려주고 '시작 전 체크인 완료'는 구분하지 않음
+ *    · 해결: SOON 반환에 checkedIn = isCheckedInWaiting(next) 추가 (기존 SSOT 재사용 — 새 조건 없음).
+ *            RoomStatusBadge 가 '체크인 대기 중' 자리에 '체크인 완료' 칩을 그린다. BUSY·AVAILABLE 분기 무변경
  *  - [2026-12-09 체크인 활성 10분 전으로 확대] CHECKIN_EARLY_MIN 5 → 10 + '곧 시작' 구간 SSOT(isStartingSoon) 신규
  *    · 요청: 체크인 가능 시간을 늘려 달라는 요청 (고지 확정 2026-12-09)
  *    · 정책: 체크인 활성 윈도우 [start-5분, start+10분) → [start-10분, start+10분) (총 20분)
@@ -445,6 +450,7 @@ export function getRoomStatus(roomId: number, bookings: Booking[], date: string)
         minsUntil,
         booking:     next,
         checkinWaiting,   // ← [2026-05-12] SOON 분기에도 checkinWaiting 전파
+        checkedIn:   isCheckedInWaiting(next),   // ← [2026-12-09] 시작 전 체크인 완료 전파 — 회의실 카드 '체크인 완료' 칩 (checkinWaiting 과 항상 배타)
       };
     }
   }

@@ -39,14 +39,18 @@ export function RoomStatusBadge({ status, isAdminRoom = false }: RoomStatusBadge
               · 카운트다운 + nextStart 칩은 둘 다 동일 표시 */}
       {type === 'SOON' && (
         <>
+          {/* ← [2026-12-09] 다음 예약이 시작 전 체크인 완료면 '체크인 완료' 칩 (고지 확정) — '체크인 대기 중'과 같은 자리·같은 배치.
+                checkedIn 은 getRoomStatus SOON 분기의 isCheckedInWaiting(next). checkinWaiting 과 배타(미체크인 vs 체크인 완료) */}
           {checkinWaiting ? (
             <span className="chip chip-checkin-wait">체크인 대기 중</span>
+          ) : checkedIn ? (
+            <span className="chip chip-success">체크인 완료</span>
           ) : (
             <span className="chip chip-soon">
               {minsUntil}분 뒤 사용
             </span>
           )}
-          {checkinWaiting && minsUntil !== undefined && (
+          {(checkinWaiting || checkedIn) && minsUntil !== undefined && (   /* ← [2026-12-09] 체크인 완료일 때도 남은 분을 중립 칩으로 */
             <span className="chip chip-neutral">
               {minsUntil}분 뒤 사용
             </span>
