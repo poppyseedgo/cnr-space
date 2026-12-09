@@ -1,7 +1,7 @@
 import { useBreakpoint } from '../../hooks/useBreakpoint'
 import { AlertTriangle, Clock, ShieldCheck, ShieldX } from 'lucide-react'  // ← [2026-05-12] CheckCircle2 제거 (BtnCheckin 아이콘 제거됨)
 import { useState, useRef, useEffect } from 'react'                          // ← [2026-05-14] useRef/useEffect 추가 (body 스크롤 힌트용)
-import { todayStr, nowMinutes, tsDate, tsMin, fmtTSFull, fmtTSDateFull, fmtTSDateFullWithDayFull, CHECKIN_WINDOW_MIN, CHECKIN_EARLY_MIN, isCheckinable } from '../../utils/time'  // ← [2026-05-16] fmtTSDateFullWithDayFull 추가 (날짜에 요일 풀네임 표시용)
+import { todayStr, nowMinutes, tsDate, tsMin, fmtTSFull, fmtTSDateFull, fmtTSDateFullWithDayFull, CHECKIN_WINDOW_MIN, CHECKIN_EARLY_MIN, isCheckinable, isStartingSoon } from '../../utils/time'  // ← [2026-12-09] isStartingSoon 추가 ('곧 시작' 구간 SSOT) / [2026-05-16] fmtTSDateFullWithDayFull 추가 (날짜에 요일 풀네임 표시용)
 import { getFloor } from '../../data/floors'
 
 import { AttendeeChip } from '../common/AttendeeChip'
@@ -17,6 +17,13 @@ import { isMyBooking } from '../../utils/bookingOwnership'  // ← [2026-04-24 P
  * BookingDetailModal (export name: DetailModal)
  *
  * ✅ 변경 이력
+ *  - [2026-12-09 체크인 활성 10분 전으로 확대] "곧 시작" 비활성 버튼 구간을 time.ts isStartingSoon SSOT 로 교체
+ *    · showCheckinWait: `tl > CHECKIN_EARLY_MIN && tl <= 10` → isStartingSoon(tl) — 끝값 10 이 숫자라 EARLY=10 이면 빈 구간
+ *    · 변경 후: 15~10분 전 "곧 시작"(비활성) → 10분 전 ~ 시작 후 10분 "체크인 하세요"(isCheckinable 자동 반영)
+ *    · 미체크인 안내 박스 문구는 CHECKIN_EARLY_MIN 을 읽으므로 "10분 전부터"로 자동 변경
+ *    · 시작 전 체크인 완료 상태의 버튼은 무변경 — [예약 취소][예약 변경] 그대로 (고지 확정 2026-12-09:
+ *      "체크인 후여도 시작 전이면 변경·취소 가능"). 취소가 실제로 되도록 DB 보호 장치를 함께 수정
+ *      (20261209_checkin_cancel_before_start.sql — 기존에는 트리거가 막아 영어 오류가 떴다)
  *  - [2026-09-29] 관리자 → 승인완료 에메랄드룸 "예약 변경" 버튼 노출
  *    · 증상: 에메랄드 confirmed 예약 상세에서 관리자에게 닫기·예약자 변경·강제취소만 보이고 "예약 변경" 없음
  *    · 원인: isApprovedAdminRoom(에메랄드 && confirmed)이 isAdmin 무관하게 BtnEdit 차단 (사용자용 규칙이 관리자 분기에 상속)
@@ -511,7 +518,7 @@ export function DetailModal({booking:b,onClose,onCheckIn,onCancel,onEdit,onEarly
         //   · 5분 전 이후 ~ 시작 + 10분: 활성 BtnCheckin (isCheckinable 조건)
         //   · pending 예약은 대기 상태 표시 안 함 (승인부터 받아야 함)
         //   · 에메랄드 승인완료 예약에는 표시됨 (approved + 시작 임박)
-        const showCheckinWait = isOwner && isFuture && tl > CHECKIN_EARLY_MIN && tl <= 10
+        const showCheckinWait = isOwner && isFuture && isStartingSoon(tl)   // ← [2026-12-09] SSOT 교체 (15~10분 전). 기존: tl > CHECKIN_EARLY_MIN && tl <= 10
                                 && b.status === 'confirmed'
                                 && !b.autoCancelled && !b.earlyEnded && !b.checkedIn
 

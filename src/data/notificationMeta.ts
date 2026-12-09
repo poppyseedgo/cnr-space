@@ -2,6 +2,10 @@
  * notificationMeta.ts — 알림 type별 시각 메타데이터
  *
  * ✅ 변경 이력
+ *  - [2026-12-09] 정각 알림 2종 색상 등록 (체크인 활성 10분 전 확대와 함께 신규)
+ *      · checkin_at_start(정각 미체크인 재요청) = 그린 — 구 checkin_required(체크인 필수)와 같은 의미·같은 색
+ *      · meeting_started(정각 체크인 완료 → 회의 시작 알림) = 블루 — booking_checkin(체크인 완료)과 같은 정보성 색
+ *      · 기존 키·색은 무변경
  *  - [2026-05-04] App.tsx NotificationBell 인라인 typeColors 객체 분리 (Phase 1+2 Step 3)
  *      · 원본: App.tsx L1647~1662 인라인 객체
  *      · 분리 이유: 추후 MyPage·AdminPage 알림 영역 등에서도 재사용 가능한 메타데이터
@@ -39,6 +43,8 @@ export const NOTIFICATION_TYPE_COLORS: Record<string, string> = {
   checkin_reminder_10:      "#0891B2",
   checkin_required:         "#16A34A",
   checkin_warning:          "#EF4444",
+  checkin_at_start:         "#16A34A",  // ← [2026-12-09] 정각 미체크인 재요청 — 체크인 필수(그린)
+  meeting_started:          "#2563EB",  // ← [2026-12-09] 정각 체크인 완료 → 회의 시작 알림 — 정보성(블루)
 
   // ── 도서관 (← [2026-07-20] 신규) ────────────────────────────────────────
   //   · 대여/연장 = 인디고 계열(긍정·확정)

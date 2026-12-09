@@ -2,10 +2,13 @@
 /**
  * checkin-reminder Edge Function
  *
- * 매 1분 간격 cron 실행. 예약 시간 기준 2가지 시점에 알림 발송 요청.
+ * 매 1분 간격 cron 실행. 예약 시간 기준 3가지 시점에 알림 발송 요청.   ← [2026-12-09] 2가지 → 3가지 (정각 추가)
  *
- *   ① 예약 시작 5분 전  → type: checkin_before_5    (예약자 + 참석자) — 체크인 활성 시작 알림
- *   ② 예약 시작 후 5분  → type: checkin_warning_5  (예약자 + 참석자) — 자동취소 5분 전 경고
+ *   ① 예약 시작 10분 전 → type: checkin_before_5   (예약자 + 참석자) — 체크인 활성 시작 알림   ← [2026-12-09] 5분 → 10분 전 (타입 키는 유지)
+ *   ② 예약 시작 정각    → 체크인 여부로 갈라 둘 중 하나                                       ← [2026-12-09] 신규
+ *        · 미체크인     → type: checkin_at_start  (예약자 + 참석자) — 체크인 재요청
+ *        · 체크인 완료  → type: meeting_started   (예약자 + 참석자) — 회의 시작 알림
+ *   ③ 예약 시작 후 5분  → type: checkin_warning_5 (예약자 + 참석자) — 자동취소 5분 전 경고 (무변경)
  *
  * ═══════════════════════════════════════════════════════════════════════════
  * 변경 이력
@@ -19,6 +22,22 @@
  *   · 자체 HTML 템플릿 3개 + 자체 sendEmail 완전 제거
  *   · 각 예약마다 send-notification Edge Function을 HTTP 호출하는 패턴으로 전환
  *   · 이 파일은 이제 "DB 조회 + 알림 트리거" 역할만
+ *
+ * [2026-12-09] 체크인 활성 10분 전 확대 + 정각 알림 2종 (고지 확정)
+ *   변경 내용:
+ *     · ① 체크인 요청 발송 시점: 시작 5분 전 → 10분 전 (프론트 CHECKIN_EARLY_MIN 5 → 10 과 짝)
+ *         타입 키 checkin_before_5 는 유지 — notification_logs · notifications 이력이 이 키로 쌓여 있다
+ *     · ② 정각 트리거 신규: 정각(±30초) 예약을 한 번 조회해 checked_in 값으로 타입을 가른다
+ *         미체크인 → checkin_at_start(체크인 재요청) / 체크인 완료 → meeting_started(회의 시작 알림)
+ *         조회를 한 번만 하는 이유: 미체크인·체크인 완료를 따로 조회하면 그 사이에 체크인한 건이
+ *         두 조회에 모두 잡혀 메일이 2통 나간다
+ *     · ③ 시작 후 5분 경고: 무변경
+ *   설계 의도:
+ *     · 메일 발송 시점 = 체크인 버튼이 열리는 시점. 메일이 먼저 가면 "메일은 왔는데 버튼이 안 눌린다"
+ *       (2026-05-12 hotfix v2 사례) → 시점 상수를 프론트 time.ts 와 같은 이름으로 둔다
+ *     · 실측(60일): 체크인의 40%가 버튼이 열린 첫 1분(메일 도착 직후), 78%가 시작 전 → 메일을 같이 옮겨야 효과가 난다
+ *   배포 순서: 프론트(버튼 10분 전) → send-notification(신규 타입 정책) → 이 함수. 역순 금지
+ *   노쇼 cutoff(start+10분) 변동 없음 — auto-cancel-bookings cron이 처리
  *
  * [2026-05-12] 체크인 활성 5분 전 핫픽스 — 트리거 3개 → 2개로 축소
  *   변경 내용:
@@ -60,6 +79,15 @@ const ANON_KEY     = Deno.env.get('SUPABASE_ANON_KEY') ?? ''
 // ═══════════════════════════════════════════════════════════════════════════
 
 const supabase = createClient(SUPABASE_URL, SERVICE_KEY)
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 체크인 알림 시점 상수 (← [2026-12-09] 숫자 직접 기입 → 상수화)
+// ═══════════════════════════════════════════════════════════════════════════
+//   CHECKIN_EARLY_MIN 은 프론트 src/utils/time.ts 의 같은 이름 상수와 반드시 같은 값.
+//   (체크인 버튼이 열리는 시점 = 체크인 요청 메일 발송 시점)
+const CHECKIN_EARLY_MIN = 10        // ← [2026-12-09] 5 → 10. 시작 전 체크인 활성 분 = ① 발송 시점
+const WARNING_AFTER_MIN = 5         // ③ 시작 후 경고 시점 (노쇼 cutoff 10분의 5분 전) — 무변경
+const WINDOW_HALF_MS    = 30_000    // ±30초 (cron 1분 주기와 짝) — 무변경
 
 // ═══════════════════════════════════════════════════════════════════════════
 // 회의실 이름 캐시 (cron 실행당 한 번만 rooms 조회)
@@ -138,27 +166,55 @@ Deno.serve(async (req: Request) => {
       .neq('status',        'cancelled')
       .neq('status',        'pending')
 
-    // ─── ① 예약 시작 5분 전 — 체크인 요청 알림 ────────────────────────
-    //     대상: start_at이 (지금 + 5분) ± 30초 구간
-    //     ← [2026-05-12] 신규 트리거. 체크인 활성 시작 시점에 메일/인앱 발송.
-    //     기존 ①(10분 전 이동 안내) + ②(시작 시점 체크인 요청)을 통합.
-    const before5 = new Date(now.getTime() + 5 * 60 * 1000)
+    // ─── ① 예약 시작 10분 전 — 체크인 요청 알림 ───────────────────────
+    //     대상: start_at이 (지금 + CHECKIN_EARLY_MIN분) ± 30초 구간
+    //     ← [2026-12-09] 5분 전 → 10분 전 (체크인 활성 시점 변경과 짝). 타입 키 checkin_before_5 는 유지.
+    //     ← [2026-05-12] 체크인 활성 시작 시점에 메일/인앱 발송.
+    const beforeAt = new Date(now.getTime() + CHECKIN_EARLY_MIN * 60 * 1000)   // ← [2026-12-09] before5(5분) → beforeAt(상수 10분)
     const { data: upcoming } = await commonQuery()
-      .gte('start_at', new Date(before5.getTime() - 30_000).toISOString())
-      .lte('start_at', new Date(before5.getTime() + 30_000).toISOString())
+      .gte('start_at', new Date(beforeAt.getTime() - WINDOW_HALF_MS).toISOString())   // ← [2026-12-09] 상수화 (값 ±30초 불변)
+      .lte('start_at', new Date(beforeAt.getTime() + WINDOW_HALF_MS).toISOString())   // ← [2026-12-09] 상수화 (값 ±30초 불변)
 
     for (const b of upcoming ?? []) {
       await triggerNotification('checkin_before_5', b)
       triggered++
     }
 
-    // ─── ② 예약 시작 후 5분 — 자동취소 5분 전 경고 ────────────────────
+    // ─── ② 예약 시작 정각 — 체크인 여부로 갈라 발송 ────────────────────  ← [2026-12-09] 신규 (고지 확정)
+    //     대상: start_at이 지금 ± 30초 구간의 살아있는 확정 예약 (취소·노쇼·조기종료·승인대기 제외)
+    //       · checked_in=false → checkin_at_start (한 번 더 체크인 요청)
+    //       · checked_in=true  → meeting_started  (회의 시작 알림)
+    //     조회는 한 번 — 체크인 여부로 두 번 조회하면 그 사이 체크인한 건이 양쪽에 잡혀 2통 발송된다.
+    //     status 는 'confirmed' 로 한정 (①·③ 공통 필터의 "취소·대기 제외"와 같은 대상 — 살아있는 confirmed 만 남는다)
+    const { data: starting } = await supabase
+      .from('bookings')
+      .select('*, booking_attendees(email, name)')
+      .eq('status',         'confirmed')
+      .eq('auto_cancelled', false)
+      .eq('early_ended',    false)
+      .gte('start_at', new Date(now.getTime() - WINDOW_HALF_MS).toISOString())
+      .lte('start_at', new Date(now.getTime() + WINDOW_HALF_MS).toISOString())
+
+    let startUnchecked = 0
+    let startChecked   = 0
+    for (const b of starting ?? []) {
+      if (b.checked_in) {
+        await triggerNotification('meeting_started', b)
+        startChecked++
+      } else {
+        await triggerNotification('checkin_at_start', b)
+        startUnchecked++
+      }
+      triggered++
+    }
+
+    // ─── ③ 예약 시작 후 5분 — 자동취소 5분 전 경고 ────────────────────
     //     대상: start_at이 (지금 - 5분) ± 30초 구간 + 회의가 아직 안 끝난 것
     //     유지 사유: 정책 이미지 "노쇼(자동취소) 경고" 시점과 1:1 매칭
-    const after5 = new Date(now.getTime() - 5 * 60 * 1000)
+    const afterAt = new Date(now.getTime() - WARNING_AFTER_MIN * 60 * 1000)   // ← [2026-12-09] 상수화 (값 5분 불변)
     const { data: started } = await commonQuery()
-      .gte('start_at', new Date(after5.getTime() - 30_000).toISOString())
-      .lte('start_at', new Date(after5.getTime() + 30_000).toISOString())
+      .gte('start_at', new Date(afterAt.getTime() - WINDOW_HALF_MS).toISOString())   // ← [2026-12-09] 상수화 (값 불변)
+      .lte('start_at', new Date(afterAt.getTime() + WINDOW_HALF_MS).toISOString())   // ← [2026-12-09] 상수화 (값 불변)
       .gt('end_at', now.toISOString())
 
     for (const b of started ?? []) {
@@ -166,15 +222,17 @@ Deno.serve(async (req: Request) => {
       triggered++
     }
 
-    console.log(`[checkin-reminder] 완료 — ${triggered}건 트리거됨 (before5: ${upcoming?.length ?? 0}, warning5: ${started?.length ?? 0})`)
+    console.log(`[checkin-reminder] 완료 — ${triggered}건 트리거됨 (before${CHECKIN_EARLY_MIN}: ${upcoming?.length ?? 0}, start 미체크인: ${startUnchecked}, start 체크인완료: ${startChecked}, warning5: ${started?.length ?? 0})`)   // ← [2026-12-09] 정각 2종 집계 추가
 
     return new Response(
       JSON.stringify({
         success:     true,
         triggered,
         breakdown:   {
-          before_5:    upcoming?.length ?? 0,
-          warning_5:   started?.length ?? 0,
+          before_10:       upcoming?.length ?? 0,   // ← [2026-12-09] before_5 → before_10
+          start_unchecked: startUnchecked,          // ← [2026-12-09] 신규
+          start_checked:   startChecked,            // ← [2026-12-09] 신규
+          warning_5:       started?.length ?? 0,
         },
         time: now.toISOString(),
       }),

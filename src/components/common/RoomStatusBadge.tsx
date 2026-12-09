@@ -31,9 +31,10 @@ export function RoomStatusBadge({ status, isAdminRoom = false }: RoomStatusBadge
 
       {/* ── SOON ──
           [2026-05-12 사용자 정책]
-          · 시작 10~5분 전: 'chip-soon' (곧 사용) — 기존 그대로
-          · 시작 5분 전 ~ 시작 직전: 'chip-checkin-wait' (체크인 대기 중)
-              · checkinWaiting=true는 getRoomStatus 내부에서 isCheckinable로 판정 (5분 전 윈도우 + 미체크인)
+          [2026-12-09] 체크인 활성 10분 전 확대 — 아래 구간 주석만 갱신 (컴포넌트 로직 무변경, getRoomStatus 가 판정)
+          · 시작 15~10분 전: 'chip-soon' (N분 뒤 사용) — 기존 그대로
+          · 시작 10분 전 ~ 시작 직전: 'chip-checkin-wait' (체크인 대기 중)
+              · checkinWaiting=true는 getRoomStatus 내부에서 isCheckinable로 판정 (10분 전 윈도우 + 미체크인)
               · "곧 사용" 칩 자리에 "체크인 대기 중" 칩으로 교체 (양자택일)
               · 카운트다운 + nextStart 칩은 둘 다 동일 표시 */}
       {type === 'SOON' && (

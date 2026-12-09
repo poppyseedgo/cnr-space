@@ -7,6 +7,14 @@
  * 변경 이력
  * ═══════════════════════════════════════════════════════════════════════════
  *
+ * [2026-12-09] 배너 {NOSHOW_TIME} 치환 복원 (체크인 활성 10분 전 확대 작업 중 발견)
+ *   · 증상: 체크인 요청 메일(checkin_before_5) 배너에 '{NOSHOW_TIME}에 자동 취소되니…' 가 글자 그대로 발송
+ *   · 원인: 8/10 v2 에서 email-templates.ts 유실로 렌더를 본 파일에 내장할 때 치환 로직이 빠짐
+ *           (_shared/email-templates.ts L570 에는 있으나 이 함수는 그 모듈을 쓰지 않는다)
+ *   · 해결: fillBannerTokens() — 정책 배너 문구의 {NOSHOW_TIME} 을 start_at + 10분(KST HH:MM)으로 치환.
+ *           start_at 이 없으면 '회의 시작 10분 후' 로 대체 (토큰이 본문에 남지 않게)
+ *   · 신규 타입 checkin_at_start · meeting_started 는 정책(_shared/notification-types.ts)만으로 동작 — 본 파일 분기 추가 없음
+ *
  * [2026-10-14] 퇴사예정 알림 3종 (departure_scheduled · departure_rescheduled · departure_cancelled)
  *   · payload.booking = { id:'departure-{userId}', title: 대상자 이름, departure: { target_name, target_dept, date_on, prev_date_on?, actor_name, source } }
  *   · 수신자 admins_only (자격 required_roles NULL → profiles ADMIN 전원) · 이메일 대상자/예정일/처리자 행 · CTA #admin-tab-users
@@ -225,6 +233,19 @@ function kstDateWithDay(iso?: string): string {   // '2026-08-16 (일)'
   if (!iso) return '-'
   const d = new Date(iso); if (isNaN(d.getTime())) return '-'
   return `${kstDate(iso)} (${KST_DAY.format(d)})`
+}
+
+// ← [2026-12-09] 배너 토큰 치환 — {NOSHOW_TIME} = 노쇼 자동취소 시각(start_at + 10분, KST HH:MM)
+//   10분 = DB noshow_grace_minutes() · 프론트 CHECKIN_WINDOW_MIN 과 같은 값 (노쇼 cutoff, 변동 금지 값)
+//   start_at 이 없거나 깨졌으면 시각을 만들 수 없으므로 '회의 시작 10분 후' 로 대체 — 토큰 글자가 메일에 남지 않게 한다
+const NOSHOW_GRACE_MIN = 10
+function fillBannerTokens(text: string, startAt?: string): string {
+  if (!text || !text.includes('{NOSHOW_TIME}')) return text
+  const ms = startAt ? new Date(startAt).getTime() : NaN
+  const label = isNaN(ms)
+    ? `회의 시작 ${NOSHOW_GRACE_MIN}분 후`
+    : kstTime(new Date(ms + NOSHOW_GRACE_MIN * 60 * 1000).toISOString())
+  return text.split('{NOSHOW_TIME}').join(label)
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -624,7 +645,7 @@ function renderEmail(input: EmailRenderInput): string {
   if (banner) {
     // 원본(Figma 147:177·고지 스크린샷 2종): 안내 배너는 톤 무관 항상 파랑 —
     // 핑크는 사유(거절/취소/제한) 배너 전용. 정책 프리셋 색은 인앱 쪽 개념으로만 남긴다.
-    bannersHtml += noticeBanner('info', null, banner.body ? `${banner.title} ${banner.body}` : banner.title)
+    bannersHtml += noticeBanner('info', null, fillBannerTokens(banner.body ? `${banner.title} ${banner.body}` : banner.title, booking.start_at))   // ← [2026-12-09] {NOSHOW_TIME} 치환 복원 (기존: 치환 없이 그대로 출력)
   }
   // 사유 배너 (원본 "거절 사유" 패턴 — 타이틀 + 본문, 핑크/레드)
   if (type === 'rejected' && booking.reject_reason)
