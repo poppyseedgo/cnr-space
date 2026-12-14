@@ -2,6 +2,8 @@
  * YearEndBanner.tsx — 2026 송년회 띠 배너 (헤더 위, 가로로 흐름)
  *
  * ✅ 변경 이력
+ *  - [2026-12-14 크기 축소] '사이즈 너무 크다' — Figma 169:152 수정본 반영: 높이 45→36 · 안내 16→14 · 제목 24→20 · 자간 0.96→0.8 (간격 40 유지)
+ *      · 모바일은 80% 규칙 그대로: 높이 29 · 안내 11.2 · 제목 16 · 자간 0.64 · 간격 32
  *  - [2026-12-14 문구 교체] 안내 문구 '송년회가 열렸습니다' → '온라인 송년회가 진행중이에요' (Figma 169:152 수정본, 고지 지시) — 크기·움직임 불변
  *  - [2026-12-14 YEAR-END-BANNER] 신규 (고지 확정 — 채팅 미리보기 v2 승인본)
  *      · 디자인: Figma 'C&R Event · 메뉴별 화면 디자인' v3UlfEeGO2cEDRJoyT6C1X node 169:152 (GIFT BANNER - 2)
@@ -67,8 +69,8 @@ export function useYearEndBannerLive(): boolean {
 
 // ── 크기 토큰 (데스크톱 = Figma 169:152, 모바일 = 80%) ─────────────────────
 const SIZE = {
-  desktop: { height: 45, sub: 16, title: 24, tracking: 0.96, gap: 40 },
-  mobile:  { height: 36, sub: 13, title: 19.2, tracking: 0.77, gap: 32 },
+  desktop: { height: 36, sub: 14, title: 20, tracking: 0.8, gap: 40 },     // ← [2026-12-14 크기 축소] Figma 169:152 수정본 (이전: 45 / 16 / 24 / 0.96)
+  mobile:  { height: 29, sub: 11.2, title: 16, tracking: 0.64, gap: 32 },  // ← [2026-12-14 크기 축소] 데스크톱의 80% 규칙 유지 (높이 28.8 → 29 정수, 이전: 36 / 13 / 19.2 / 0.77)
 }
 
 interface YearEndBannerProps {
