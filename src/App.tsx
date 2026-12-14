@@ -2,6 +2,11 @@
  * App.tsx — C&R Space 루트 컴포넌트
  *
  * ✅ 변경 이력
+ *  - [2026-12-14 YEAR-END-BANNER] 송년회 띠 배너 (Figma v3UlfEeGO2cEDRJoyT6C1X 169:152, 고지 확정)
+ *      · 2026-12-14 00:00 ~ 12-25 23:59:59 KST 동안 헤더 위 공지 배너(NoticeBar)를 끄고 같은 자리에 YearEndBanner 표시
+ *      · 기간 판정 SSOT = YearEndBanner.tsx (isYearEndBannerLive / useYearEndBannerLive) — 종료 시각이 지나면 공지 배너 자동 복귀
+ *      · 불변: 공지 조회·리얼타임 재조회·dismiss 로직, 헤더 높이 보정(ResizeObserver 가 배너 높이 45/36 자동 반영)
+ *      · 종료 후 정리: 이 파일의 import 1줄 · 훅 1줄 · 렌더 분기 → NoticeBar 한 줄로 되돌리기
  *  - [2026-11-19 SHIPPING] 운송내역서 임시 등록 단독 페이지 (#shipping) — 그룹웨어 이관 기간(11/23~) 대체 (고지 확정)
  *      · DIRECT_VIEWS += 'shipping' + 렌더 분기 1줄 (#hr-interview 와 같은 풀블리드 단독 트리 — 헤더·푸터·드로어·loading 게이트 앞)
  *      · 로그인 전 진입 복원: 전 직원이 공지 링크(#shipping)로 들어오는데 OAuth 리다이렉트(redirectTo=origin)가 해시를 지워
@@ -303,6 +308,7 @@ import { createPortal } from 'react-dom'  // ← [2026-05-05 핫픽스 v17] 헤�
 //                Phase 1+2 분리 후 App.tsx에서 직접 사용하는 lucide 아이콘 없음
 // ← [2026-04-30] 헤더 상단 공지 영역 (NoticeBar) 도입 — Figma node 410:6745 반영
 import { NoticeBar, type AnnouncementConfig } from './components/layout/NoticeBar'
+import { YearEndBanner, useYearEndBannerLive } from './components/layout/YearEndBanner'  // ← [2026-12-14 YEAR-END-BANNER] 송년회 띠 배너 — 기간 중 공지 배너 자리 대체
 import { ProfileDropdown } from './components/layout/ProfileDropdown'  // ← [2026-05-04] App.tsx에서 분리 (Phase 1+2 Step 2)
 import { BookLoanDetailModal } from './components/library/BookLoanDetailModal'
 import { fetchBookLoanById } from './lib/api'
@@ -1824,6 +1830,7 @@ function AppContent() {
   }, [tick]);
 
   const { isMobile, isTablet } = useBreakpoint();
+  const yearEndBannerLive = useYearEndBannerLive();  // ← [2026-12-14 YEAR-END-BANNER] 12/14~12/25 KST 노출 판정 (조기 return 앞 — 훅 순서 고정)
   const { vh: vvH, off: vvOff } = useVisualViewport();
 
   // ── 인증 로딩 중 (Text Reveal) ──
@@ -1969,7 +1976,9 @@ function AppContent() {
           right: 0,
           zIndex: 100,
         }}>
-        <NoticeBar announcement={announcement} />   {/* ← [2026-07-24] DB 조회 결과 */}
+        {yearEndBannerLive
+          ? <YearEndBanner isMobile={isMobile} />                /* ← [2026-12-14 YEAR-END-BANNER] 기간 중 공지 배너를 끄고 같은 자리에 송년회 띠 배너 */
+          : <NoticeBar announcement={announcement} />}           {/* ← [2026-07-24] DB 조회 결과 · [2026-12-14] 배너 기간 종료 후 자동 복귀 */}
         <header
           className="dark:bg-slate-800 dark:border-b dark:border-slate-700"
           style={{
