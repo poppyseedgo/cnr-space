@@ -2,10 +2,11 @@
  * YearEndBanner.tsx — 2026 송년회 띠 배너 (헤더 위, 가로로 흐름)
  *
  * ✅ 변경 이력
+ *  - [2026-12-14 문구 교체] 안내 문구 '송년회가 열렸습니다' → '온라인 송년회가 진행중이에요' (Figma 169:152 수정본, 고지 지시) — 크기·움직임 불변
  *  - [2026-12-14 YEAR-END-BANNER] 신규 (고지 확정 — 채팅 미리보기 v2 승인본)
  *      · 디자인: Figma 'C&R Event · 메뉴별 화면 디자인' v3UlfEeGO2cEDRJoyT6C1X node 169:152 (GIFT BANNER - 2)
  *        - 배경 #B20000 · 높이 45 · 문구 간격 40 · 흰 글씨
- *        - 안내 문구: Pretendard 16 (앞의 'C&R 2026' 만 Instrument Sans 16)
+ *        - 안내 문구: Pretendard 16 — 'C&R 2026 온라인 송년회가 진행중이에요' (앞의 'C&R 2026' 만 Instrument Sans 16)
  *        - 제목: Instrument Serif — Figma 27 → 24 로 축소 (고지 지시), 자간은 Figma 비율 4% 유지 → 0.96px
  *        - 모바일(isMobile, <768): 80% — 높이 36 · 안내 13 · 제목 19.2 · 간격 32
  *      · 움직임: 30px/초 · 오른쪽으로 · 마우스 올리면 멈춤 (EVENT 사이트 띠 배너와 같은 값)
@@ -116,7 +117,7 @@ export const YearEndBanner: React.FC<YearEndBannerProps> = ({ isMobile }) => {
     <div key={key} ref={withRef ? unitRef : undefined} style={unitStyle}>
       <span style={{ fontFamily: 'Pretendard, sans-serif', fontSize: s.sub, lineHeight: 'normal' }}>
         <span style={{ fontFamily: "'Instrument Sans', sans-serif", fontWeight: 400 }}>C&amp;R 2026</span>
-        {' 송년회가 열렸습니다'}
+        {' 온라인 송년회가 진행중이에요'}{/* ← [2026-12-14 문구 교체] Figma 169:152 수정본 — 이전: ' 송년회가 열렸습니다' */}
       </span>
       <span style={{ fontFamily: "'Instrument Serif', serif", fontWeight: 400, fontSize: s.title, letterSpacing: s.tracking, lineHeight: 'normal' }}>
         2026 C&amp;R YEAR-END CELEBRATION
