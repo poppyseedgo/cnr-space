@@ -147,6 +147,14 @@
 @keyframes scaleIn{ from { opacity: 0; transform: scale(0.96) }
                     to   { opacity: 1; transform: scale(1) } }
 
+/* ← [2026-12-14 YEAR-END-BANNER] 송년회 띠 배너(YearEndBanner.tsx) — 트랙(같은 절반 2개)을 -50% → 0 으로 반복 이동
+     · 시간·방향은 컴포넌트가 inline 으로 넣는다(절반 폭 실측 ÷ 30px/초), 마우스를 올리면 멈춤
+     · 12/25 이벤트 종료 후 이 블록과 YearEndBanner.tsx 를 함께 삭제 */
+@keyframes yeb-marquee { from { transform: translate3d(-50%, 0, 0) }   /* ← [2026-12-14 YEAR-END-BANNER] */
+                         to   { transform: translate3d(0, 0, 0) } }    /* ← [2026-12-14 YEAR-END-BANNER] */
+.yeb-track { animation-name: yeb-marquee; animation-timing-function: linear; animation-iteration-count: infinite; will-change: transform; }  /* ← [2026-12-14 YEAR-END-BANNER] */
+.yeb:hover .yeb-track { animation-play-state: paused; }  /* ← [2026-12-14 YEAR-END-BANNER] 마우스 올리면 멈춤 */
+
 .pulse    { animation: pulse  2s infinite; }
 .rec-dot  { animation: recDot 1.1s ease-in-out infinite; }
 .anm      { animation: sIn    0.22s ease both; }
